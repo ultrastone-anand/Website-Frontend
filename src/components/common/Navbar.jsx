@@ -21,7 +21,7 @@ import axios from "axios";
 
 import {
   useLocation,
-  useNavigate,
+  Link,
 } from "react-router-dom";
 
 import {
@@ -138,7 +138,6 @@ const categoryPath = (item) =>
 ========================================================= */
 
 const Navbar = () => {
-  const navigate = useNavigate();
   const location = useLocation();
 
   const isHomePage = location.pathname === "/";
@@ -483,23 +482,16 @@ const Navbar = () => {
     setMobileExpandedParent(null);
   };
 
-  const handleNavigate = (path) => {
+  const handleNavigate = () => {
     setActiveDropdown(null);
     setDesktopSearchOpen(false);
     setMobileMenu(false);
     setMobileDropdown(null);
     setMobileExpandedParent(null);
 
-    navigate(path);
   };
 
   const openInventory = () => {
-    window.open(
-      INVENTORY_URL,
-      "_blank",
-      "noopener,noreferrer"
-    );
-
     setActiveDropdown(null);
     setDesktopSearchOpen(false);
     closeMobileMenu();
@@ -517,8 +509,9 @@ const Navbar = () => {
     );
   };
 
-  const handleLogoClick = () => {
-    if (location.pathname === "/") {
+  const handleLogoClick = (event) => {
+    if (location.pathname === "/" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      event.preventDefault();
       window.scrollTo({
         top: 0,
         behavior: "smooth",
@@ -527,7 +520,7 @@ const Navbar = () => {
       return;
     }
 
-    handleNavigate("/");
+    handleNavigate();
   };
 
   /* =======================================================
@@ -590,8 +583,8 @@ const Navbar = () => {
         >
           {/* FULL LOGO */}
 
-          <button
-            type="button"
+          <Link
+            to="/"
             aria-label="Go to Ultra Stones home page"
             onClick={handleLogoClick}
             className={`
@@ -665,7 +658,7 @@ const Navbar = () => {
                 `}
               />
             </div>
-          </button>
+          </Link>
 
           {/* SEARCH BEFORE SCROLL */}
 
@@ -761,8 +754,8 @@ const Navbar = () => {
                 }
               `}
             >
-              <button
-                type="button"
+              <Link
+                to="/"
                 aria-label="Go to Ultra Stones home page"
                 onClick={handleLogoClick}
                 className="
@@ -786,7 +779,7 @@ const Navbar = () => {
                     min-[1360px]:w-[32px]
                   "
                 />
-              </button>
+              </Link>
             </div>
 
             <Dropdown
@@ -801,6 +794,7 @@ const Navbar = () => {
 
             <NavLink
               title="Online Inventory"
+              href={INVENTORY_URL}
               onClick={openInventory}
             />
 
@@ -839,9 +833,8 @@ const Navbar = () => {
 
             <NavLink
               title="Contact"
-              onClick={() =>
-                handleNavigate("/contact")
-              }
+              to="/contact"
+              onClick={handleNavigate}
             />
 
             {/* SEARCH AFTER SCROLL */}
@@ -1120,11 +1113,11 @@ const Navbar = () => {
               setActiveDropdown={setMobileDropdown}
               items={EXPERIENCE}
               navigate={handleNavigate}
-              closeMobileMenu={closeMobileMenu}
             />
 
             <MobileNavButton
               title="Online Inventory"
+              href={INVENTORY_URL}
               onClick={openInventory}
             />
 
@@ -1132,11 +1125,9 @@ const Navbar = () => {
 
             <div className="border-b border-white/10">
               <div className="flex w-full items-stretch">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleNavigate("/categories")
-                  }
+                <Link
+                  to="/categories"
+                  onClick={handleNavigate}
                   className="
                     flex flex-1 items-center
                     py-[clamp(17px,3vw,22px)]
@@ -1151,7 +1142,7 @@ const Navbar = () => {
                   "
                 >
                   Material Portfolio
-                </button>
+                </Link>
 
                 <button
                   type="button"
@@ -1236,13 +1227,9 @@ const Navbar = () => {
                                 justify-between gap-2
                               "
                             >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleNavigate(
-                                    categoryPath(parent)
-                                  )
-                                }
+                              <Link
+                                to={categoryPath(parent)}
+                                onClick={handleNavigate}
                                 className="
                                   min-w-0 flex-1
                                   py-2 text-left
@@ -1255,7 +1242,7 @@ const Navbar = () => {
                                 "
                               >
                                 {parent.name}
-                              </button>
+                              </Link>
 
                               {hasChildren && (
                                 <button
@@ -1317,14 +1304,10 @@ const Navbar = () => {
                                     "
                                   >
                                     {children.map((child) => (
-                                      <button
+                                      <Link
                                         key={child.id}
-                                        type="button"
-                                        onClick={() =>
-                                          handleNavigate(
-                                            categoryPath(child)
-                                          )
-                                        }
+                                        to={categoryPath(child)}
+                                        onClick={handleNavigate}
                                         className="
                                           flex w-full
                                           items-center
@@ -1346,7 +1329,7 @@ const Navbar = () => {
                                           size={14}
                                           className="shrink-0"
                                         />
-                                      </button>
+                                      </Link>
                                     ))}
                                   </div>
                                 </div>
@@ -1381,7 +1364,6 @@ const Navbar = () => {
               setActiveDropdown={setMobileDropdown}
               items={RESOURCES}
               navigate={handleNavigate}
-              closeMobileMenu={closeMobileMenu}
             />
 
             <MobileDropdown
@@ -1391,14 +1373,12 @@ const Navbar = () => {
               setActiveDropdown={setMobileDropdown}
               items={LOCATIONS}
               navigate={handleNavigate}
-              closeMobileMenu={closeMobileMenu}
             />
 
             <MobileNavButton
               title="Contact"
-              onClick={() =>
-                handleNavigate("/contact")
-              }
+              to="/contact"
+              onClick={handleNavigate}
             />
           </div>
         </div>
@@ -1480,11 +1460,8 @@ const DesktopSearchButton = ({
    NAV LINK
 ========================================================= */
 
-const NavLink = ({ title, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="
+const NavLink = ({ title, to, href, onClick }) => {
+  const className = `
       relative shrink-0
       whitespace-nowrap rounded-full
       px-[clamp(8px,0.72vw,15px)]
@@ -1502,25 +1479,25 @@ const NavLink = ({ title, onClick }) => (
       min-[1700px]:px-4
       min-[1700px]:text-[11px]
       min-[1700px]:tracking-[0.8px]
-    "
-  >
-    {title}
-  </button>
-);
+    `;
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+      {title}
+    </a>
+  ) : (
+    <Link to={to} onClick={onClick} className={className}>
+      {title}
+    </Link>
+  );
+};
 
 /* =========================================================
    MOBILE NAV BUTTON
 ========================================================= */
 
-const MobileNavButton = ({
-  title,
-  onClick,
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="
-      w-full border-b border-white/10
+const MobileNavButton = ({ title, to, href, onClick }) => {
+  const className = `
+      block w-full border-b border-white/10
       py-[clamp(17px,3vw,22px)]
       text-left
       text-[clamp(12px,2vw,14px)]
@@ -1530,11 +1507,17 @@ const MobileNavButton = ({
       text-white
       transition-colors duration-300
       hover:text-white/75
-    "
-  >
-    {title}
-  </button>
-);
+    `;
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+      {title}
+    </a>
+  ) : (
+    <Link to={to} onClick={onClick} className={className}>
+      {title}
+    </Link>
+  );
+};
 
 /* =========================================================
    MOBILE DROPDOWN
@@ -1547,7 +1530,6 @@ const MobileDropdown = ({
   setActiveDropdown,
   items,
   navigate,
-  closeMobileMenu,
 }) => {
   const isOpen =
     activeDropdown === dropdownKey;
@@ -1609,13 +1591,10 @@ const MobileDropdown = ({
             "
           >
             {items.map((item) => (
-              <button
-                type="button"
+              <Link
+                to={item.path}
                 key={item.path}
-                onClick={() => {
-                  navigate(item.path);
-                  closeMobileMenu();
-                }}
+                onClick={navigate}
                 className="
                   block w-full text-left
                   text-[clamp(14px,2vw,16px)]
@@ -1626,7 +1605,7 @@ const MobileDropdown = ({
                 "
               >
                 {item.label}
-              </button>
+              </Link>
             ))}
           </div>
         </div>
@@ -1732,12 +1711,10 @@ const Dropdown = ({
       >
         <div className="space-y-1">
           {items.map((item) => (
-            <button
-              type="button"
+            <Link
+              to={item.path}
               key={item.path}
-              onClick={() =>
-                navigate(item.path)
-              }
+              onClick={navigate}
               className="
                 group flex w-full
                 items-center justify-between
@@ -1771,7 +1748,7 @@ const Dropdown = ({
               >
                 →
               </span>
-            </button>
+            </Link>
           ))}
         </div>
       </div>
@@ -1866,14 +1843,10 @@ const MegaMenu = ({
       }
       onMouseLeave={closeDropdown}
     >
-      <button
-        type="button"
+      <Link
+        to={path}
         aria-expanded={isActive}
-        onClick={() => {
-          if (path) {
-            navigate(path);
-          }
-        }}
+        onClick={navigate}
         className={`
           flex items-center gap-1
           whitespace-nowrap rounded-full
@@ -1909,7 +1882,7 @@ const MegaMenu = ({
             ${isActive ? "rotate-180" : ""}
           `}
         />
-      </button>
+      </Link>
 
       {/* MOUNT ONLY WHEN OPEN */}
 
@@ -1985,8 +1958,8 @@ const MegaMenu = ({
                     activeParent?.id === parent.id;
 
                   return (
-                    <button
-                      type="button"
+                    <Link
+                      to={categoryPath(parent)}
                       key={parent.id}
                       onMouseEnter={() =>
                         setHoveredParent(parent.id)
@@ -1994,11 +1967,7 @@ const MegaMenu = ({
                       onFocus={() =>
                         setHoveredParent(parent.id)
                       }
-                      onClick={() =>
-                        navigate(
-                          categoryPath(parent)
-                        )
-                      }
+                      onClick={navigate}
                       className={`
                         flex w-full items-center
                         gap-3 rounded-xl
@@ -2073,7 +2042,7 @@ const MegaMenu = ({
                       >
                         {parent.name}
                       </span>
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -2093,13 +2062,9 @@ const MegaMenu = ({
                 <>
                   {/* FEATURED IMAGE */}
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(
-                        categoryPath(activeParent)
-                      )
-                    }
+                  <Link
+                    to={categoryPath(activeParent)}
+                    onClick={navigate}
                     className={`
                       group relative block
                       w-full shrink-0
@@ -2188,7 +2153,7 @@ const MegaMenu = ({
                         {activeParent.name}
                       </h3>
                     </div>
-                  </button>
+                  </Link>
 
                   {/* DESCRIPTION + VIEW ALL */}
 
@@ -2212,13 +2177,9 @@ const MegaMenu = ({
                         "Explore our premium collection of distinctive surfaces for residential and commercial applications."}
                     </p>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          categoryPath(activeParent)
-                        )
-                      }
+                    <Link
+                      to={categoryPath(activeParent)}
+                      onClick={navigate}
                       className="
                         shrink-0
                         text-[11px] font-semibold
@@ -2228,7 +2189,7 @@ const MegaMenu = ({
                       "
                     >
                       View all →
-                    </button>
+                    </Link>
                   </div>
 
                   {/* =====================================
@@ -2262,14 +2223,10 @@ const MegaMenu = ({
                       >
                         {childCategories.map(
                           (child) => (
-                            <button
-                              type="button"
+                            <Link
+                              to={categoryPath(child)}
                               key={child.id}
-                              onClick={() =>
-                                navigate(
-                                  categoryPath(child)
-                                )
-                              }
+                              onClick={navigate}
                               className="
                                 group/child
                                 inline-flex items-center
@@ -2303,7 +2260,7 @@ const MegaMenu = ({
                                   group-hover/child:translate-x-1
                                 "
                               />
-                            </button>
+                            </Link>
                           )
                         )}
                       </div>
