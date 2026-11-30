@@ -7,6 +7,11 @@ import {
 
 import axios from "axios";
 
+import {
+    getRecaptchaHeaders,
+    RECAPTCHA_ACTIONS,
+} from "../../../utils/recaptcha";
+
 import { Link, useNavigate } from "react-router-dom";
 
 import {
@@ -43,6 +48,31 @@ const MAX_PHOTO_SIZE =
 
 const MAX_PHOTOS = 10;
 
+const ALLOWED_INVOICE_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
+const ALLOWED_PHOTO_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+
+const getFileExtension = (file) => {
+    const name = String(file?.name || "");
+    const dot = name.lastIndexOf(".");
+    return dot > 0 ? name.substring(dot).toLowerCase() : "";
+};
+
+const validateInvoiceFile = (file) => {
+    if (!file) return "Please upload your purchase invoice.";
+    if (!ALLOWED_INVOICE_EXTENSIONS.includes(getFileExtension(file))) return "Only PDF, JPG, JPEG and PNG files are allowed.";
+    if (file.size === 0) return "Invoice file cannot be empty.";
+    if (file.size > MAX_INVOICE_SIZE) return "Invoice file must not exceed 15 MB.";
+    return null;
+};
+
+const validateInstallationPhoto = (file) => {
+    if (!file) return "Invalid installation photo.";
+    if (!ALLOWED_PHOTO_EXTENSIONS.includes(getFileExtension(file))) return "Only JPG, JPEG, PNG and WebP images are allowed.";
+    if (file.size === 0) return "Installation photos cannot be empty.";
+    if (file.size > MAX_PHOTO_SIZE) return "Each image must not exceed 10 MB.";
+    return null;
+};
+
 /* =========================================================
    OPTIONS
 ========================================================= */
@@ -63,6 +93,7 @@ const INSTALLATION_TYPES = [
 /* =========================================================
    INITIAL FORM STATE
 ========================================================= */
+
 
 const INITIAL_FORM = {
     full_name: "",
@@ -89,7 +120,10 @@ const INITIAL_FORM = {
     tentative_installation_date: "",
 
     declaration_accepted: false,
+
+    website_url: "",
 };
+
 
 /* =========================================================
    HELPERS
@@ -127,23 +161,18 @@ const isValidEmail = (email) =>
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const getErrorMessage = (error) => {
-    if (error.response?.data?.message) {
-        return error.response.data.message;
-    }
-
-    if (error.code === "ECONNABORTED") {
-        return "The request timed out. Please check whether your registration was received before submitting again.";
-    }
-
-    if (error.code === "ERR_NETWORK") {
-        return "Unable to connect to the server. Please check your connection and try again.";
-    }
-
-    if (error.message) {
-        return error.message;
-    }
-
-    return "Unable to submit your registration. Please try again.";
+    const status = error.response?.status;
+    const message = error.response?.data?.message;
+    const serverMessage = typeof message === "string" ? message : "";
+    if (status === 429) return serverMessage || "Too many requests. Please wait 15 minutes before trying again.";
+    if (status === 413) return serverMessage || "The uploaded files exceed the allowed size limits.";
+    if (status === 403) return serverMessage || "Security verification failed. Please try again.";
+    if (status === 503) return "The service is temporarily unavailable. Please try again shortly.";
+    if (status >= 500) return "Unable to submit your registration. Please try again later.";
+    if (serverMessage) return serverMessage;
+    if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") return "The request timed out. Please check whether your registration was received before submitting again.";
+    if (error.code === "ERR_NETWORK") return "Unable to connect to the server. Please check your connection and try again.";
+    return error.message || "Unable to submit your registration. Please try again.";
 };
 
 /* =========================================================
@@ -281,6 +310,9 @@ export default function Productregistration() {
 
     const [submitting, setSubmitting] =
         useState(false);
+
+    const registrationSubmissionLock =
+        useRef(false);
 
     const [submitError, setSubmitError] =
         useState("");
@@ -630,9 +662,8 @@ export default function Productregistration() {
        FIELD CHANGE
     ======================================================= */
 
-    const handleChange = (
-        event
-    ) => {
+    const handleChange = (event) => {
+        if (registrationSubmissionLock.current) return;
         const {
             name,
             value,
@@ -765,7 +796,7 @@ export default function Productregistration() {
                 updated.tentative_installation_date =
                     "";
 
-                 updated.fabricator_installer_name = "";
+                updated.fabricator_installer_name = "";
             }
 
             if (
@@ -794,210 +825,51 @@ export default function Productregistration() {
        INVOICE UPLOAD
     ======================================================= */
 
-    const handleInvoiceChange = (
-        event
-    ) => {
-        const file =
-            event.target.files?.[0];
-
-        if (!file) {
+    const handleInvoiceChange = (event) => {
+        if (submitting || registrationSubmissionLock.current) {
+            event.target.value = "";
             return;
         }
-
-        const allowedExtensions = [
-            ".pdf",
-            ".jpg",
-            ".jpeg",
-            ".png",
-        ];
-
-        const extension =
-            file.name
-                .substring(
-                    file.name.lastIndexOf(
-                        "."
-                    )
-                )
-                .toLowerCase();
-
-        if (
-            !allowedExtensions.includes(
-                extension
-            )
-        ) {
-            setErrors(
-                (previous) => ({
-                    ...previous,
-
-                    purchase_invoice:
-                        "Only PDF, JPG and PNG files are allowed.",
-                })
-            );
-
-            event.target.value =
-                "";
-
+        const file = event.target.files?.[0];
+        if (!file) return;
+        const validationError = validateInvoiceFile(file);
+        if (validationError) {
+            setErrors(previous => ({ ...previous, purchase_invoice: validationError }));
+            event.target.value = "";
             return;
         }
-
-        if (
-            file.size >
-            MAX_INVOICE_SIZE
-        ) {
-            setErrors(
-                (previous) => ({
-                    ...previous,
-
-                    purchase_invoice:
-                        "Invoice file must be smaller than 15 MB.",
-                })
-            );
-
-            event.target.value =
-                "";
-
-            return;
-        }
-
-        setInvoiceFile(
-            file
-        );
-
-        setErrors(
-            (previous) => ({
-                ...previous,
-
-                purchase_invoice:
-                    "",
-            })
-        );
+        setInvoiceFile(file);
+        setErrors(previous => ({ ...previous, purchase_invoice: "" }));
     };
 
     /* =======================================================
        INSTALLATION PHOTO UPLOAD
     ======================================================= */
 
-    const handlePhotosChange = (
-        event
-    ) => {
-        const selectedFiles =
-            Array.from(
-                event.target.files ||
-                []
-            );
-
-        if (
-            selectedFiles.length ===
-            0
-        ) {
+    const handlePhotosChange = (event) => {
+        if (submitting || registrationSubmissionLock.current) {
+            event.target.value = "";
             return;
         }
-
-        const allowedExtensions = [
-            ".jpg",
-            ".jpeg",
-            ".png",
-            ".webp",
-        ];
-
-        const invalidFile =
-            selectedFiles.find(
-                (file) => {
-                    const extension =
-                        file.name
-                            .substring(
-                                file.name.lastIndexOf(
-                                    "."
-                                )
-                            )
-                            .toLowerCase();
-
-                    return !allowedExtensions.includes(
-                        extension
-                    );
-                }
-            );
-
-        if (invalidFile) {
-            setErrors(
-                (previous) => ({
-                    ...previous,
-
-                    installation_photos:
-                        "Only JPG, PNG and WebP images are allowed.",
-                })
-            );
-
-            event.target.value =
-                "";
-
+        const selectedFiles = Array.from(event.target.files || []);
+        if (!selectedFiles.length) return;
+        for (const file of selectedFiles) {
+            const validationError = validateInstallationPhoto(file);
+            if (validationError) {
+                setErrors(previous => ({ ...previous, installation_photos: validationError }));
+                event.target.value = "";
+                return;
+            }
+        }
+        const combinedFiles = [...installationPhotos, ...selectedFiles];
+        if (combinedFiles.length > MAX_PHOTOS) {
+            setErrors(previous => ({ ...previous, installation_photos: `Maximum ${MAX_PHOTOS} installation photos are allowed.` }));
+            event.target.value = "";
             return;
         }
-
-        const oversizedFile =
-            selectedFiles.find(
-                (file) =>
-                    file.size >
-                    MAX_PHOTO_SIZE
-            );
-
-        if (
-            oversizedFile
-        ) {
-            setErrors(
-                (previous) => ({
-                    ...previous,
-
-                    installation_photos:
-                        "Each image must be smaller than 10 MB.",
-                })
-            );
-
-            event.target.value =
-                "";
-
-            return;
-        }
-
-        const combinedFiles = [
-            ...installationPhotos,
-            ...selectedFiles,
-        ];
-
-        if (
-            combinedFiles.length >
-            MAX_PHOTOS
-        ) {
-            setErrors(
-                (previous) => ({
-                    ...previous,
-
-                    installation_photos:
-                        `Maximum ${MAX_PHOTOS} installation photos are allowed.`,
-                })
-            );
-
-            event.target.value =
-                "";
-
-            return;
-        }
-
-        setInstallationPhotos(
-            combinedFiles
-        );
-
-        setErrors(
-            (previous) => ({
-                ...previous,
-
-                installation_photos:
-                    "",
-            })
-        );
-
-        event.target.value =
-            "";
+        setInstallationPhotos(combinedFiles);
+        setErrors(previous => ({ ...previous, installation_photos: "" }));
+        event.target.value = "";
     };
 
     /* =======================================================
@@ -1180,12 +1052,18 @@ export default function Productregistration() {
                         "Fabricator / Installer Name is required.";
                 }
 
-                if (
-                    installationPhotos.length ===
-                    0
-                ) {
-                    newErrors.installation_photos =
-                        "Upload at least one installation photo.";
+                if (installationPhotos.length === 0) {
+                    newErrors.installation_photos = "Upload at least one installation photo.";
+                } else if (installationPhotos.length > MAX_PHOTOS) {
+                    newErrors.installation_photos = `Maximum ${MAX_PHOTOS} installation photos are allowed.`;
+                } else {
+                    for (const file of installationPhotos) {
+                        const validationError = validateInstallationPhoto(file);
+                        if (validationError) {
+                            newErrors.installation_photos = validationError;
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -1209,11 +1087,9 @@ export default function Productregistration() {
 
             /* PURCHASE DOCUMENT */
 
-            if (
-                !invoiceFile
-            ) {
-                newErrors.purchase_invoice =
-                    "Please upload your purchase invoice.";
+            const invoiceError = validateInvoiceFile(invoiceFile);
+            if (invoiceError) {
+                newErrors.purchase_invoice = invoiceError;
             }
 
             /* DECLARATION */
@@ -1244,9 +1120,7 @@ export default function Productregistration() {
         async (event) => {
             event.preventDefault();
 
-            if (
-                submitting
-            ) {
+            if (submitting || registrationSubmissionLock.current) {
                 return;
             }
 
@@ -1266,6 +1140,8 @@ export default function Productregistration() {
 
                 return;
             }
+
+            registrationSubmissionLock.current = true;
 
             try {
                 setSubmitting(
@@ -1400,15 +1276,40 @@ export default function Productregistration() {
 
                 /* API REQUEST */
 
-                const response =
-                    await axios.post(
-                        REGISTRATION_API,
-                        formData,
-                        {
-                            timeout:
-                                120000,
-                        }
-                    );
+
+                /* =======================================================
+                   HONEYPOT PROTECTION
+                ======================================================= */
+
+                formData.append(
+                    "website_url",
+                    form.website_url
+                );
+
+                /* =======================================================
+                   GOOGLE RECAPTCHA V3 TOKEN
+                ======================================================= */
+
+                const captchaHeaders = await getRecaptchaHeaders(
+                    RECAPTCHA_ACTIONS.PRODUCT_REGISTRATION
+                );
+
+                /* =======================================================
+                   SECURE MULTIPART API REQUEST
+                ======================================================= */
+
+                const response = await axios.post(
+                    REGISTRATION_API,
+                    formData,
+                    {
+                        headers: {
+                            ...captchaHeaders,
+                        },
+
+                        timeout: 120000,
+                    }
+                );
+
 
                 if (
                     !response.data?.success
@@ -1462,10 +1363,9 @@ export default function Productregistration() {
                         "smooth",
                 });
             } catch (error) {
-                console.error(
-                    "Product registration error:",
-                    error
-                );
+                console.error("Product registration submission failed.", {
+                    status: error.response?.status || null,
+                });
 
                 setSubmitError(
                     getErrorMessage(
@@ -1480,6 +1380,7 @@ export default function Productregistration() {
                         "smooth",
                 });
             } finally {
+                registrationSubmissionLock.current = false;
                 setSubmitting(
                     false
                 );
@@ -2004,6 +1905,39 @@ export default function Productregistration() {
               space-y-10
             "
                     >
+
+
+                        {/* =====================================================
+    ANTI-SPAM HONEYPOT
+===================================================== */}
+
+                        <div
+                            aria-hidden="true"
+                            style={{
+                                position: "absolute",
+                                left: "-9999px",
+                                top: "auto",
+                                width: "1px",
+                                height: "1px",
+                                overflow: "hidden",
+                            }}
+                        >
+                            <label htmlFor="registration-website-url">
+                                Website
+                            </label>
+
+                            <input
+                                type="text"
+                                id="registration-website-url"
+                                name="website_url"
+                                value={form.website_url}
+                                onChange={handleChange}
+                                autoComplete="off"
+                                tabIndex={-1}
+                                disabled={submitting}
+                            />
+                        </div>
+
                         {/* =============================================
                 SECTION 01 - CUSTOMER INFORMATION
             ============================================= */}

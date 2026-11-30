@@ -1,7 +1,12 @@
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from "../../utils/recaptcha";
 import axios from "axios";
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -160,8 +165,8 @@ const formatTime = (
    CONTACT
 ========================================================= */
 export default function Contact() {
-  const navigate =
-    useNavigate();
+  const navigate = useNavigate();
+  const submissionLock = useRef(false);
   /* =========================================================
      SHOWROOMS
   ========================================================= */
@@ -394,269 +399,250 @@ export default function Contact() {
   /* =========================================================
      SUBMIT
   ========================================================= */
-  const handleSubmit =
-    async (event) => {
-      event.preventDefault();
-      if (
-        loading
-      ) {
-        return;
-      }
-      const emailRegex =
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      const cleanedPhone =
-        formData.phone.replace(
-          /\D/g,
-          "",
-        );
-      /* ============================
-         STANDARD VALIDATION
-      ============================ */
-      if (
-        !formData.name.trim()
-      ) {
-        alert(
-          "Name is required",
-        );
-        return;
-      }
-      if (
-        !formData.subject.trim()
-      ) {
-        alert(
-          "Subject is required",
-        );
-        return;
-      }
-      if (
-        !formData.email.trim()
-      ) {
-        alert(
-          "Email is required",
-        );
-        return;
-      }
-      if (
-        !emailRegex.test(
-          formData.email.trim(),
-        )
-      ) {
-        alert(
-          "Please enter a valid email address",
-        );
-        return;
-      }
-      if (
-        !formData.phone.trim()
-      ) {
-        alert(
-          "Phone number is required",
-        );
-        return;
-      }
-      if (
-        cleanedPhone.length <
-          10 ||
-        cleanedPhone.length >
-          15
-      ) {
-        alert(
-          "Please enter a valid phone number",
-        );
-        return;
-      }
-      /* ============================
-         APPOINTMENT VALIDATION
-      ============================ */
-      if (
-        isAppointment
-      ) {
-        if (
-          !formData.preferredDate
-        ) {
-          alert(
-            "Please select your preferred appointment date",
-          );
-          return;
-        }
-        if (
-          formData.preferredDate <
-          today
-        ) {
-          alert(
-            "Please select today or a future date",
-          );
-          return;
-        }
-        if (
-          !formData.preferredTime
-        ) {
-          alert(
-            "Please select your preferred appointment time",
-          );
-          return;
-        }
-      }
-      try {
-        setLoading(
-          true,
-        );
-        const API_URL =
-          import.meta.env
-            .VITE_API_URL;
-        /* ============================
-           BUILD MESSAGE
-        ============================ */
-        let finalMessage =
-          formData.message.trim();
-        if (
-          isAppointment
-        ) {
-          const appointmentDetails =
-            [
-              "APPOINTMENT REQUEST",
-              "",
-              `Preferred Date: ${formatDate(
-                formData.preferredDate,
-              )}`,
-              `Preferred Time: ${formatTime(
-                formData.preferredTime,
-              )}`,
-            ].join(
-              "\n",
-            );
-          finalMessage =
-            formData.message.trim()
-              ? `${appointmentDetails}\n\nMessage:\n${formData.message.trim()}`
-              : appointmentDetails;
-        }
-        /* ============================
-           PAYLOAD
-        ============================ */
-        const payload = {
-          name:
-            formData.name.trim(),
-          subject:
-            isAppointment
-              ? `[Appointment Request] ${formData.subject.trim()}`
-              : formData.subject.trim(),
-          email:
-            formData.email
-              .trim()
-              .toLowerCase(),
-          phone:
-            formData.phone.trim(),
-          message:
-            finalMessage,
-        website_url: formData.website_url,
-        };
-        console.log(
-          "📩 CONTACT REQUEST TYPE:",
-          requestType,
-        );
-        console.log(
-          "📩 CONTACT REQUEST PAYLOAD:",
-          payload,
-        );
-        console.log(
-          "📡 CONTACT REQUEST URL:",
-          `${API_URL}/contact-request`,
-        );
-        /* ============================
-           API REQUEST
-        ============================ */
-        const response =
-          await axios.post(
-            `${API_URL}/contact-request`,
-            payload,
-            {
-              headers: {
-                "Content-Type":
-                  "application/json",
-              },
-            },
-          );
-        console.log(
-          "✅ CONTACT REQUEST RESPONSE:",
-          response.data,
-        );
-        console.log(
-          "✅ CONTACT REQUEST STATUS:",
-          response.status,
-        );
-        if (
-          response.data
-            ?.success ===
-          false
-        ) {
-          throw new Error(
-            response.data
-              ?.message ||
-              "Unable to submit enquiry.",
-          );
-        }
-        /* ============================
-           SUCCESS
-        ============================ */
-        setFormData({
-          name: "",
-          subject:
-            "",
-          email: "",
-          phone: "",
-          message:
-            "",
-          website_url: "",
-    preferredDate:
-            "",
-          preferredTime:
-            "",
-        });
-        setRequestType(
-          "ENQUIRY",
-        );
-        navigate(
-          "/thankyou",
-          {
-            replace:
-              true,
-          },
-        );
-      } catch (
-        error
-      ) {
-        console.error(
-          "❌ CONTACT REQUEST FAILED:",
-          error,
-        );
-        console.error(
-          "STATUS:",
-          error.response
-            ?.status,
-        );
-        console.error(
-          "BACKEND RESPONSE:",
-          error.response
-            ?.data,
-        );
-        console.error(
-          "REQUEST URL:",
-          error.config
-            ?.url,
-        );
-        alert(
-          error.response
-            ?.data
-            ?.message ||
-            error.message ||
-            "Something went wrong while submitting the enquiry.",
-        );
-      } finally {
-        setLoading(
-          false,
-        );
-      }
+
+const handleSubmit = async (event) => {
+  event.preventDefault();
+
+  /* =========================================================
+     PREVENT DUPLICATE SUBMISSIONS
+  ========================================================= */
+
+  if (loading || submissionLock.current) {
+    return;
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  const cleanedPhone = formData.phone.replace(/\D/g, "");
+
+  /* =========================================================
+     STANDARD VALIDATION
+  ========================================================= */
+
+  if (!formData.name.trim()) {
+    alert("Name is required");
+    return;
+  }
+
+  if (!formData.subject.trim()) {
+    alert("Subject is required");
+    return;
+  }
+
+  if (!formData.email.trim()) {
+    alert("Email is required");
+    return;
+  }
+
+  if (!emailRegex.test(formData.email.trim())) {
+    alert("Please enter a valid email address");
+    return;
+  }
+
+  if (!formData.phone.trim()) {
+    alert("Phone number is required");
+    return;
+  }
+
+  if (
+    cleanedPhone.length < 10 ||
+    cleanedPhone.length > 15
+  ) {
+    alert("Please enter a valid phone number");
+    return;
+  }
+
+  /* =========================================================
+     APPOINTMENT VALIDATION
+  ========================================================= */
+
+  if (isAppointment) {
+    if (!formData.preferredDate) {
+      alert(
+        "Please select your preferred appointment date"
+      );
+      return;
+    }
+
+    if (formData.preferredDate < today) {
+      alert(
+        "Please select today or a future date"
+      );
+      return;
+    }
+
+    if (!formData.preferredTime) {
+      alert(
+        "Please select your preferred appointment time"
+      );
+      return;
+    }
+  }
+
+  /* =========================================================
+     LOCK FORM SUBMISSION
+  ========================================================= */
+
+  submissionLock.current = true;
+
+  try {
+    setLoading(true);
+
+    const API_URL = import.meta.env.VITE_API_URL;
+
+    /* =======================================================
+       BUILD MESSAGE
+    ======================================================= */
+
+    let finalMessage = formData.message.trim();
+
+    if (isAppointment) {
+      const appointmentDetails = [
+        "APPOINTMENT REQUEST",
+        "",
+        `Preferred Date: ${formatDate(
+          formData.preferredDate
+        )}`,
+        `Preferred Time: ${formatTime(
+          formData.preferredTime
+        )}`,
+      ].join("\n");
+
+      finalMessage = formData.message.trim()
+        ? `${appointmentDetails}\n\nMessage:\n${formData.message.trim()}`
+        : appointmentDetails;
+    }
+
+    /* =======================================================
+       BUILD PAYLOAD
+    ======================================================= */
+
+    const payload = {
+      name: formData.name.trim(),
+
+      subject: isAppointment
+        ? `[Appointment Request] ${formData.subject.trim()}`
+        : formData.subject.trim(),
+
+      email: formData.email
+        .trim()
+        .toLowerCase(),
+
+      phone: formData.phone.trim(),
+
+      message: finalMessage,
+
+      // Preserve the actual honeypot value.
+      website_url: formData.website_url,
     };
+
+    /* =======================================================
+       GOOGLE RECAPTCHA V3 VERIFICATION TOKEN
+    ======================================================= */
+
+    const captchaHeaders = await getRecaptchaHeaders(
+      RECAPTCHA_ACTIONS.CONTACT
+    );
+
+    /* =======================================================
+       SECURE API REQUEST
+    ======================================================= */
+
+    const response = await axios.post(
+      `${API_URL}/contact-request`,
+      payload,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders,
+        },
+      }
+    );
+
+    /* =======================================================
+       RESPONSE VALIDATION
+    ======================================================= */
+
+    if (response.data?.success === false) {
+      throw new Error(
+        response.data?.message ||
+          "Unable to submit enquiry."
+      );
+    }
+
+    /* =======================================================
+       RESET FORM AFTER SUCCESS
+    ======================================================= */
+
+    setFormData({
+      name: "",
+      subject: "",
+      email: "",
+      phone: "",
+      message: "",
+      website_url: "",
+      preferredDate: "",
+      preferredTime: "",
+    });
+
+    setRequestType("ENQUIRY");
+
+    /* =======================================================
+       REDIRECT TO THANK YOU PAGE
+    ======================================================= */
+
+    navigate("/thankyou", {
+      replace: true,
+    });
+
+  } catch (error) {
+    /* =======================================================
+       SECURE ERROR HANDLING
+    ======================================================= */
+
+    const status = error.response?.status;
+
+    // Do not log the complete Axios error.
+    // It may contain CAPTCHA tokens and customer data.
+
+    console.error("Contact request failed", {
+      status: status || "CLIENT_ERROR",
+    });
+
+    /* =======================================================
+       RATE LIMIT ERROR
+    ======================================================= */
+
+    if (status === 429) {
+      alert(
+        error.response?.data?.message ||
+          "Too many requests. Please wait 15 minutes before trying again."
+      );
+
+      return;
+    }
+
+    /* =======================================================
+       GENERAL ERROR
+    ======================================================= */
+
+    alert(
+      error.response?.data?.message ||
+        error.message ||
+        "Something went wrong while submitting the enquiry."
+    );
+
+  } finally {
+    /* =======================================================
+       RELEASE SUBMISSION LOCK
+    ======================================================= */
+
+    submissionLock.current = false;
+
+    setLoading(false);
+  }
+};
+
   /* =========================================================
      UI
   ========================================================= */

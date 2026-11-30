@@ -1,7 +1,14 @@
 import {
   useEffect,
+  useRef,
   useState,
 } from 'react';
+
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from '../../../utils/recaptcha';
+
 import {
   Link,
   useParams,
@@ -36,7 +43,56 @@ const INITIAL_APPLICATION_FORM = {
   yearsOfExperience: '',
   resume: null,
   coverLetter: null,
+  website_url: '',
 };
+
+
+/* =========================================================
+   APPLICATION FILE VALIDATION
+========================================================= */
+
+const MAX_APPLICATION_FILE_SIZE =
+  10 * 1024 * 1024;
+
+const ALLOWED_APPLICATION_EXTENSIONS = [
+  'pdf',
+  'doc',
+  'docx',
+];
+
+const validateApplicationFile = (
+  file,
+  label,
+  required = false
+) => {
+  if (!file) {
+    return required
+      ? `Please upload your ${label.toLowerCase()}.`
+      : null;
+  }
+
+  const extension = String(file.name || '')
+    .split('.')
+    .pop()
+    .toLowerCase();
+
+  if (
+    !ALLOWED_APPLICATION_EXTENSIONS.includes(extension)
+  ) {
+    return `${label} must be a PDF, DOC, or DOCX file.`;
+  }
+
+  if (file.size === 0) {
+    return `${label} cannot be an empty file.`;
+  }
+
+  if (file.size > MAX_APPLICATION_FILE_SIZE) {
+    return `${label} must not exceed 10 MB.`;
+  }
+
+  return null;
+};
+
 
 const formatEnumLabel = (value) =>
   String(value || '')
@@ -95,6 +151,8 @@ const CareerDetails = () => {
     submitting,
     setSubmitting,
   ] = useState(false);
+
+  const careerSubmissionLock = useRef(false); 
 
   const [
     submissionMessage,
@@ -164,245 +222,426 @@ const CareerDetails = () => {
     };
   }, [slug]);
 
-  const handleInputChange = (
-    event
-  ) => {
-    const {
-      name,
-      value,
-      files,
-    } = event.target;
 
-    const isFileField =
-      name === 'resume' ||
-      name === 'coverLetter';
+const handleInputChange = (event) => {
+  const {
+    name,
+    value,
+    files,
+  } = event.target;
+
+  const isFileField =
+    name === 'resume' ||
+    name === 'coverLetter';
+
+  setSubmissionMessage({
+    type: '',
+    text: '',
+  });
+
+  /* =======================================================
+     FILE SELECTION VALIDATION
+  ======================================================= */
+
+  if (isFileField) {
+    const selectedFile = files?.[0] || null;
+
+    const label =
+      name === 'resume'
+        ? 'Resume'
+        : 'Cover letter';
+
+    const validationError =
+      validateApplicationFile(
+        selectedFile,
+        label
+      );
+
+    if (validationError) {
+      event.target.value = '';
+
+      setApplicationForm((previous) => ({
+        ...previous,
+        [name]: null,
+      }));
+
+      setSubmissionMessage({
+        type: 'error',
+        text: validationError,
+      });
+
+      return;
+    }
+
+    setApplicationForm((previous) => ({
+      ...previous,
+      [name]: selectedFile,
+    }));
+
+    return;
+  }
+
+  /* =======================================================
+     STANDARD INPUT CHANGE
+  ======================================================= */
+
+  setApplicationForm((previous) => ({
+    ...previous,
+    [name]: value,
+  }));
+};
+
+
+
+const handleSubmit = async (event) => {
+  event.preventDefault();
+
+  /* =========================================================
+     PREVENT DUPLICATE SUBMISSIONS
+  ========================================================= */
+
+  if (
+    submitting ||
+    careerSubmissionLock.current
+  ) {
+    return;
+  }
+
+  /* =========================================================
+     JOB AVAILABILITY VALIDATION
+  ========================================================= */
+
+  if (!job?.id) {
+    setSubmissionMessage({
+      type: 'error',
+      text: 'This position is currently unavailable.',
+    });
+
+    return;
+  }
+
+  /* =========================================================
+     REQUIRED FIELD VALIDATION
+  ========================================================= */
+
+  if (!applicationForm.firstName.trim()) {
+    setSubmissionMessage({
+      type: 'error',
+      text: 'Please enter your first name.',
+    });
+
+    return;
+  }
+
+  if (!applicationForm.lastName.trim()) {
+    setSubmissionMessage({
+      type: 'error',
+      text: 'Please enter your last name.',
+    });
+
+    return;
+  }
+
+  if (!applicationForm.email.trim()) {
+    setSubmissionMessage({
+      type: 'error',
+      text: 'Please enter your email address.',
+    });
+
+    return;
+  }
+
+  /* =========================================================
+     EMAIL VALIDATION
+  ========================================================= */
+
+  const emailPattern =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (
+    !emailPattern.test(
+      applicationForm.email.trim()
+    )
+  ) {
+    setSubmissionMessage({
+      type: 'error',
+      text: 'Please enter a valid email address.',
+    });
+
+    return;
+  }
+
+  /* =========================================================
+     RESUME VALIDATION
+  ========================================================= */
+
+  const resumeError = validateApplicationFile(
+    applicationForm.resume,
+    'Resume',
+    true
+  );
+
+  if (resumeError) {
+    setSubmissionMessage({
+      type: 'error',
+      text: resumeError,
+    });
+
+    return;
+  }
+
+  /* =========================================================
+     COVER LETTER VALIDATION
+  ========================================================= */
+
+  const coverLetterError = validateApplicationFile(
+    applicationForm.coverLetter,
+    'Cover letter'
+  );
+
+  if (coverLetterError) {
+    setSubmissionMessage({
+      type: 'error',
+      text: coverLetterError,
+    });
+
+    return;
+  }
+
+  /* =========================================================
+     LOCK APPLICATION SUBMISSION
+  ========================================================= */
+
+  careerSubmissionLock.current = true;
+
+  try {
+    setSubmitting(true);
 
     setSubmissionMessage({
       type: '',
       text: '',
     });
 
-    setApplicationForm(
-      (previous) => ({
-        ...previous,
+    /* =======================================================
+       BUILD MULTIPART FORM DATA
+    ======================================================= */
 
-        [name]: isFileField
-          ? files?.[0] || null
-          : value,
-      })
+    const formData = new FormData();
+
+    formData.append(
+      'application_type',
+      'JOB_APPLICATION'
     );
-  };
 
-  const handleSubmit =
-    async (event) => {
-      event.preventDefault();
+    formData.append(
+      'job_id',
+      job.id
+    );
 
-      if (!job?.id) {
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            'This position is currently unavailable.',
-        });
+    formData.append(
+      'first_name',
+      applicationForm.firstName.trim()
+    );
 
-        return;
+    formData.append(
+      'last_name',
+      applicationForm.lastName.trim()
+    );
+
+    formData.append(
+      'email',
+      applicationForm.email.trim()
+    );
+
+    formData.append(
+      'phone',
+      applicationForm.phone.trim()
+    );
+
+    formData.append(
+      'department',
+      job.department || ''
+    );
+
+    formData.append(
+      'message',
+      applicationForm.message.trim()
+    );
+
+    formData.append(
+      'source_page',
+      `/careers/${job.slug}`
+    );
+
+    /* =======================================================
+       EXPERIENCE INFORMATION
+    ======================================================= */
+
+    if (applicationForm.experienceLevel) {
+      formData.append(
+        'experience_level',
+        applicationForm.experienceLevel
+      );
+    }
+
+    if (
+      applicationForm.yearsOfExperience !== ''
+    ) {
+      formData.append(
+        'years_of_experience',
+        applicationForm.yearsOfExperience
+      );
+    }
+
+    /* =======================================================
+       FILE ATTACHMENTS
+    ======================================================= */
+
+    formData.append(
+      'resume',
+      applicationForm.resume
+    );
+
+    if (applicationForm.coverLetter) {
+      formData.append(
+        'cover_letter',
+        applicationForm.coverLetter
+      );
+    }
+
+    /* =======================================================
+       HONEYPOT PROTECTION
+    ======================================================= */
+
+    formData.append(
+      'website_url',
+      applicationForm.website_url
+    );
+
+    /* =======================================================
+       GOOGLE RECAPTCHA V3 TOKEN
+    ======================================================= */
+
+    const captchaHeaders = await getRecaptchaHeaders(
+      RECAPTCHA_ACTIONS.CAREER
+    );
+
+    /* =======================================================
+       SECURE MULTIPART API REQUEST
+    ======================================================= */
+
+    const response = await fetch(
+      `${API_URL}/careers/applications`,
+      {
+        method: 'POST',
+
+        headers: {
+          ...captchaHeaders,
+        },
+
+        body: formData,
       }
+    );
 
-      if (
-        !applicationForm.firstName.trim()
-      ) {
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            'Please enter your first name.',
-        });
+    /* =======================================================
+       RESPONSE PARSING
+    ======================================================= */
 
-        return;
-      }
+    const result = await response
+      .json()
+      .catch(() => null);
 
-      if (
-        !applicationForm.lastName.trim()
-      ) {
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            'Please enter your last name.',
-        });
+    /* =======================================================
+       RATE LIMIT ERROR
+    ======================================================= */
 
-        return;
-      }
+    if (response.status === 429) {
+      throw new Error(
+        result?.message ||
+          'Too many requests. Please wait 15 minutes before trying again.'
+      );
+    }
 
-      if (
-        !applicationForm.email.trim()
-      ) {
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            'Please enter your email address.',
-        });
+    /* =======================================================
+       RESPONSE VALIDATION
+    ======================================================= */
 
-        return;
-      }
+    if (
+      !response.ok ||
+      !result ||
+      result.success === false
+    ) {
+      throw new Error(
+        result?.message ||
+          'Failed to submit application.'
+      );
+    }
 
-      if (!applicationForm.resume) {
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            'Please upload your resume.',
-        });
+    /* =======================================================
+       SUCCESS NOTIFICATION
+    ======================================================= */
 
-        return;
-      }
+    setSubmissionMessage({
+      type: 'success',
+      text: 'Your application has been submitted successfully.',
+    });
 
-      try {
-        setSubmitting(true);
+    /* =======================================================
+       RESET APPLICATION FORM
+    ======================================================= */
 
-        setSubmissionMessage({
-          type: '',
-          text: '',
-        });
+    setApplicationForm(
+      INITIAL_APPLICATION_FORM
+    );
 
-        const formData =
-          new FormData();
+    /* =======================================================
+       RESET FILE INPUTS
+    ======================================================= */
 
-        formData.append(
-          'application_type',
-          'JOB_APPLICATION'
-        );
+    const resumeInput =
+      document.getElementById(
+        'job-resume-file'
+      );
 
-        formData.append(
-          'job_id',
-          job.id
-        );
+    const coverLetterInput =
+      document.getElementById(
+        'job-cover-letter-file'
+      );
 
-        formData.append(
-          'first_name',
-          applicationForm.firstName.trim()
-        );
+    if (resumeInput) {
+      resumeInput.value = '';
+    }
 
-        formData.append(
-          'last_name',
-          applicationForm.lastName.trim()
-        );
+    if (coverLetterInput) {
+      coverLetterInput.value = '';
+    }
 
-        formData.append(
-          'email',
-          applicationForm.email.trim()
-        );
+  } catch (submitError) {
+    /* =======================================================
+       SECURE ERROR HANDLING
+    ======================================================= */
 
-        formData.append(
-          'phone',
-          applicationForm.phone.trim()
-        );
+    // Do not log applicant information or CAPTCHA tokens.
+    console.error('Application submission failed.');
 
-        formData.append(
-          'department',
-          job.department || ''
-        );
+    setSubmissionMessage({
+      type: 'error',
+      text:
+        submitError.message ||
+        'Failed to submit your application.',
+    });
 
-        formData.append(
-          'message',
-          applicationForm.message.trim()
-        );
+  } finally {
+    /* =======================================================
+       RELEASE SUBMISSION LOCK
+    ======================================================= */
 
-        formData.append(
-          'source_page',
-          `/careers/${job.slug}`
-        );
+    careerSubmissionLock.current = false;
 
-        if (
-          applicationForm.experienceLevel
-        ) {
-          formData.append(
-            'experience_level',
-            applicationForm.experienceLevel
-          );
-        }
+    setSubmitting(false);
+  }
+};
 
-        if (
-          applicationForm.yearsOfExperience !==
-          ''
-        ) {
-          formData.append(
-            'years_of_experience',
-            applicationForm.yearsOfExperience
-          );
-        }
-
-        formData.append(
-          'resume',
-          applicationForm.resume
-        );
-
-        if (
-          applicationForm.coverLetter
-        ) {
-          formData.append(
-            'cover_letter',
-            applicationForm.coverLetter
-          );
-        }
-
-        const response = await fetch(
-          `${API_URL}/careers/applications`,
-          {
-            method: 'POST',
-            body: formData,
-          }
-        );
-
-        const result =
-          await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            result.message ||
-            'Failed to submit application'
-          );
-        }
-
-        setSubmissionMessage({
-          type: 'success',
-          text:
-            'Your application has been submitted successfully.',
-        });
-
-        setApplicationForm(
-          INITIAL_APPLICATION_FORM
-        );
-
-        const resumeInput =
-          document.getElementById(
-            'job-resume-file'
-          );
-
-        const coverLetterInput =
-          document.getElementById(
-            'job-cover-letter-file'
-          );
-
-        if (resumeInput) {
-          resumeInput.value = '';
-        }
-
-        if (coverLetterInput) {
-          coverLetterInput.value = '';
-        }
-      } catch (submitError) {
-        console.error(
-          'Application Submission Error:',
-          submitError
-        );
-
-        setSubmissionMessage({
-          type: 'error',
-          text:
-            submitError.message ||
-            'Failed to submit your application.',
-        });
-      } finally {
-        setSubmitting(false);
-      }
-    };
 
   if (loading) {
     return (
@@ -936,11 +1175,44 @@ const CareerDetails = () => {
                   </div>
                 )}
 
-                <form
-                  onSubmit={handleSubmit}
-                  className="space-y-5"
-                >
-                  <div className="grid sm:grid-cols-2 gap-4">
+                
+<form
+  onSubmit={handleSubmit}
+  className="space-y-5"
+>
+  {/* =====================================================
+      ANTI-SPAM HONEYPOT
+  ===================================================== */}
+
+  <div
+    aria-hidden="true"
+    style={{
+      position: 'absolute',
+      left: '-9999px',
+      top: 'auto',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+    }}
+  >
+    <label htmlFor="career-website-url">
+      Website
+    </label>
+
+    <input
+      type="text"
+      id="career-website-url"
+      name="website_url"
+      value={applicationForm.website_url}
+      onChange={handleInputChange}
+      autoComplete="off"
+      tabIndex={-1}
+      disabled={submitting}
+    />
+  </div>
+
+  <div className="grid sm:grid-cols-2 gap-4">
+
                     <div>
                       <label
                         htmlFor="firstName"

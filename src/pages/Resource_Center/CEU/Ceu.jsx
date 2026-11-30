@@ -1,7 +1,13 @@
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
+
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from "../../../utils/recaptcha";
 
 import axios from "axios";
 import {
@@ -217,6 +223,8 @@ const RequestCourseModal = ({
     setSubmitting,
   ] = useState(false);
 
+  const ceuSubmissionLock = useRef(false);
+
   /* =======================================================
      LOCK BODY
   ======================================================= */
@@ -284,172 +292,187 @@ const RequestCourseModal = ({
      SUBMIT
   ======================================================= */
 
-const handleSubmit =
-  async (
-    event,
-  ) => {
-    event.preventDefault();
 
-    if (submitting) {
-      return;
-    }
+const handleSubmit = async (event) => {
+  event.preventDefault();
 
-    if (
-      !form.name.trim() ||
-      !form.email.trim() ||
-      !form.phone.trim() ||
-      !form.company.trim()
-    ) {
-      alert(
-        "Please fill all required fields.",
-      );
+  /* =========================================================
+     PREVENT DUPLICATE SUBMISSIONS
+  ========================================================= */
 
-      return;
-    }
+  if (
+    submitting ||
+    ceuSubmissionLock.current
+  ) {
+    return;
+  }
 
-    try {
-      setSubmitting(
-        true,
-      );
+  /* =========================================================
+     REQUIRED FIELD VALIDATION
+  ========================================================= */
 
-      const API_URL =
-        import.meta.env
-          .VITE_API_URL;
+  if (
+    !form.name.trim() ||
+    !form.email.trim() ||
+    !form.phone.trim() ||
+    !form.company.trim()
+  ) {
+    alert("Please fill all required fields.");
+    return;
+  }
 
-      const payload = {
-        course:
-          String(
-            course?.title ||
-              "",
-          ).trim(),
+  /* =========================================================
+     LOCK FORM SUBMISSION
+  ========================================================= */
 
-        name:
-          form.name.trim(),
+  ceuSubmissionLock.current = true;
 
-        email:
-          form.email
-            .trim()
-            .toLowerCase(),
+  try {
+    setSubmitting(true);
 
-        phone:
-          form.phone.trim(),
+    const API_URL = import.meta.env.VITE_API_URL;
 
-        company:
-          form.company.trim(),
+    /* =======================================================
+       BUILD CEU REQUEST PAYLOAD
+    ======================================================= */
 
-        role:
-          form.role.trim(),
+    const payload = {
+      course: String(
+        course?.title || ""
+      ).trim(),
 
-        preferredDate:
-          form.preferredDate ||
-          "",
+      name: form.name.trim(),
 
-        message:
-          form.message.trim(),
+      email: form.email
+        .trim()
+        .toLowerCase(),
 
-        website_url:
-          form.website_url,
-      };
+      phone: form.phone.trim(),
 
-      console.log(
-        "📚 CEU REQUEST PAYLOAD:",
-        payload,
-      );
+      company: form.company.trim(),
 
-      console.log(
-        "📡 CEU REQUEST URL:",
-        `${API_URL}/ceu-request`,
-      );
+      role: form.role.trim(),
 
-      const response =
-        await axios.post(
-          `${API_URL}/ceu-request`,
-          payload,
-          {
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-          },
-        );
+      preferredDate: form.preferredDate || "",
 
-      console.log(
-        "✅ CEU REQUEST RESPONSE:",
-        response.data,
-      );
+      message: form.message.trim(),
 
-      console.log(
-        "✅ CEU REQUEST STATUS:",
-        response.status,
-      );
+      // Preserve actual honeypot value.
+      website_url: form.website_url,
+    };
 
-      if (
-        response.data
-          ?.success ===
-        false
-      ) {
-        throw new Error(
-          response.data
-            ?.message ||
-            "Failed to submit CEU request.",
-        );
+    /* =======================================================
+       GOOGLE RECAPTCHA V3 TOKEN
+    ======================================================= */
+
+    const captchaHeaders = await getRecaptchaHeaders(
+      RECAPTCHA_ACTIONS.CEU
+    );
+
+    /* =======================================================
+       SECURE API REQUEST
+    ======================================================= */
+
+    const response = await axios.post(
+      `${API_URL}/ceu-request`,
+      payload,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders,
+        },
       }
+    );
 
-      alert(
-        response.data
-          ?.message ||
-          "CEU course request submitted successfully.",
-      );
+    /* =======================================================
+       RESPONSE VALIDATION
+    ======================================================= */
 
-      setForm({
-        name: "",
-        email: "",
-        phone: "",
-        company: "",
-        role: "",
-        preferredDate: "",
-        message: "",
-        website_url: "",
-      });
-
-      onClose();
-    } catch (error) {
-      console.error(
-        "❌ CEU REQUEST FAILED:",
-        error,
-      );
-
-      console.error(
-        "STATUS:",
-        error.response
-          ?.status,
-      );
-
-      console.error(
-        "BACKEND RESPONSE:",
-        error.response
-          ?.data,
-      );
-
-      console.error(
-        "REQUEST URL:",
-        error.config
-          ?.url,
-      );
-
-      alert(
-        error.response
-          ?.data
-          ?.message ||
-          error.message ||
-          "Unable to submit CEU request. Please try again.",
-      );
-    } finally {
-      setSubmitting(
-        false,
+    if (response.data?.success === false) {
+      throw new Error(
+        response.data?.message ||
+          "Failed to submit CEU request."
       );
     }
-  };
+
+    /* =======================================================
+       SUCCESS NOTIFICATION
+    ======================================================= */
+
+    alert(
+      response.data?.message ||
+        "CEU course request submitted successfully."
+    );
+
+    /* =======================================================
+       RESET CEU REQUEST FORM
+    ======================================================= */
+
+    setForm({
+      name: "",
+      email: "",
+      phone: "",
+      company: "",
+      role: "",
+      preferredDate: "",
+      message: "",
+
+      // Reset honeypot.
+      website_url: "",
+    });
+
+    /* =======================================================
+       CLOSE CEU REQUEST DIALOG
+    ======================================================= */
+
+    onClose();
+
+  } catch (error) {
+    /* =======================================================
+       SECURE ERROR HANDLING
+    ======================================================= */
+
+    const status = error.response?.status;
+
+    // Do not log customer information or CAPTCHA tokens.
+    console.error("CEU request failed", {
+      status: status || "CLIENT_ERROR",
+    });
+
+    /* =======================================================
+       RATE LIMIT ERROR
+    ======================================================= */
+
+    if (status === 429) {
+      alert(
+        error.response?.data?.message ||
+          "Too many requests. Please wait 15 minutes before trying again."
+      );
+
+      return;
+    }
+
+    /* =======================================================
+       GENERAL ERROR
+    ======================================================= */
+
+    alert(
+      error.response?.data?.message ||
+        error.message ||
+        "Unable to submit CEU request. Please try again."
+    );
+
+  } finally {
+    /* =======================================================
+       RELEASE SUBMISSION LOCK
+    ======================================================= */
+
+    ceuSubmissionLock.current = false;
+
+    setSubmitting(false);
+  }
+};
+
   /* =======================================================
      PORTAL
   ======================================================= */

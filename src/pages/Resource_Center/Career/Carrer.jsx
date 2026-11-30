@@ -2,8 +2,15 @@ import PropTypes from 'prop-types';
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from '../../../utils/recaptcha';
+
 import { Link } from 'react-router-dom';
 
 
@@ -30,7 +37,58 @@ const INITIAL_RESUME_FORM = {
   department: '',
   message: '',
   resume: null,
+  website_url: '',
 };
+
+
+/* =========================================================
+   RESUME FILE VALIDATION
+========================================================= */
+
+const MAX_RESUME_FILE_SIZE =
+  10 * 1024 * 1024;
+
+const ALLOWED_RESUME_EXTENSIONS = [
+  'pdf',
+  'doc',
+  'docx',
+];
+
+const validateResumeFile = (
+  file,
+  required = false
+) => {
+  if (!file) {
+    return required
+      ? 'Please upload your resume.'
+      : null;
+  }
+
+  const fileName = String(file.name || '');
+
+  const extension = fileName
+    .split('.')
+    .pop()
+    .toLowerCase();
+
+  if (
+    !fileName.includes('.') ||
+    !ALLOWED_RESUME_EXTENSIONS.includes(extension)
+  ) {
+    return 'Resume must be a PDF, DOC, or DOCX file.';
+  }
+
+  if (file.size === 0) {
+    return 'Resume cannot be an empty file.';
+  }
+
+  if (file.size > MAX_RESUME_FILE_SIZE) {
+    return 'Resume must not exceed 10 MB.';
+  }
+
+  return null;
+};
+
 
 const formatEnumLabel = (value) =>
   String(value || '')
@@ -147,6 +205,8 @@ const Career = () => {
     setResumeSubmitting,
   ] = useState(false);
 
+  const resumeSubmissionLock = useRef(false);
+
   const [
     resumeMessage,
     setResumeMessage,
@@ -168,7 +228,7 @@ const Career = () => {
         if (!response.ok) {
           throw new Error(
             result.message ||
-              'Failed to load job filters'
+            'Failed to load job filters'
           );
         }
 
@@ -250,7 +310,7 @@ const Career = () => {
         if (!response.ok) {
           throw new Error(
             result.message ||
-              'Failed to load career jobs'
+            'Failed to load career jobs'
           );
         }
 
@@ -265,7 +325,7 @@ const Career = () => {
 
         setJobsError(
           error.message ||
-            'Unable to load career jobs.'
+          'Unable to load career jobs.'
         );
       } finally {
         setJobsLoading(false);
@@ -302,9 +362,8 @@ const Career = () => {
     fetchJobs(INITIAL_FILTERS);
   };
 
-  const handleResumeInputChange = (
-    event
-  ) => {
+
+  const handleResumeInputChange = (event) => {
     const {
       name,
       value,
@@ -316,171 +375,333 @@ const Career = () => {
       text: '',
     });
 
+    /* =======================================================
+       RESUME FILE SELECTION VALIDATION
+    ======================================================= */
+
+    if (name === 'resume') {
+      const selectedFile = files?.[0] || null;
+
+      const validationError =
+        validateResumeFile(selectedFile);
+
+      if (validationError) {
+        event.target.value = '';
+
+        setResumeForm((previous) => ({
+          ...previous,
+          resume: null,
+        }));
+
+        setResumeMessage({
+          type: 'error',
+          text: validationError,
+        });
+
+        return;
+      }
+
+      setResumeForm((previous) => ({
+        ...previous,
+        resume: selectedFile,
+      }));
+
+      return;
+    }
+
+    /* =======================================================
+       STANDARD INPUT CHANGE
+    ======================================================= */
+
     setResumeForm((previous) => ({
       ...previous,
-
-      [name]:
-        name === 'resume'
-          ? files?.[0] || null
-          : value,
+      [name]: value,
     }));
   };
 
-  const handleSubmitResume =
-    async (event) => {
-      event.preventDefault();
 
-      const {
-        firstName,
-        lastName,
-      } = splitFullName(
-        resumeForm.fullName
+
+  const handleSubmitResume = async (event) => {
+    event.preventDefault();
+
+    /* =========================================================
+       PREVENT DUPLICATE SUBMISSIONS
+    ========================================================= */
+
+    if (
+      resumeSubmitting ||
+      resumeSubmissionLock.current
+    ) {
+      return;
+    }
+
+    /* =========================================================
+       SPLIT APPLICANT FULL NAME
+    ========================================================= */
+
+    const {
+      firstName,
+      lastName,
+    } = splitFullName(
+      resumeForm.fullName
+    );
+
+    /* =========================================================
+       REQUIRED FIELD VALIDATION
+    ========================================================= */
+
+    if (!firstName) {
+      setResumeMessage({
+        type: 'error',
+        text: 'Please enter your full name.',
+      });
+
+      return;
+    }
+
+    if (!resumeForm.email.trim()) {
+      setResumeMessage({
+        type: 'error',
+        text: 'Please enter your email address.',
+      });
+
+      return;
+    }
+
+    /* =========================================================
+       EMAIL VALIDATION
+    ========================================================= */
+
+    const emailPattern =
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (
+      !emailPattern.test(
+        resumeForm.email.trim()
+      )
+    ) {
+      setResumeMessage({
+        type: 'error',
+        text: 'Please enter a valid email address.',
+      });
+
+      return;
+    }
+
+    /* =========================================================
+       RESUME VALIDATION
+    ========================================================= */
+
+    const resumeError = validateResumeFile(
+      resumeForm.resume,
+      true
+    );
+
+    if (resumeError) {
+      setResumeMessage({
+        type: 'error',
+        text: resumeError,
+      });
+
+      return;
+    }
+
+    /* =========================================================
+       LOCK RESUME SUBMISSION
+    ========================================================= */
+
+    resumeSubmissionLock.current = true;
+
+    try {
+      setResumeSubmitting(true);
+
+      setResumeMessage({
+        type: '',
+        text: '',
+      });
+
+      /* =======================================================
+         BUILD MULTIPART FORM DATA
+      ======================================================= */
+
+      const formData = new FormData();
+
+      formData.append(
+        'application_type',
+        'GENERAL_RESUME'
       );
 
-      if (!firstName) {
-        setResumeMessage({
-          type: 'error',
-          text:
-            'Please enter your full name.',
-        });
+      formData.append(
+        'first_name',
+        firstName
+      );
 
-        return;
-      }
+      formData.append(
+        'last_name',
+        lastName
+      );
 
-      if (!resumeForm.email.trim()) {
-        setResumeMessage({
-          type: 'error',
-          text:
-            'Please enter your email address.',
-        });
+      formData.append(
+        'email',
+        resumeForm.email.trim()
+      );
 
-        return;
-      }
+      formData.append(
+        'phone',
+        resumeForm.phone.trim()
+      );
 
-      if (!resumeForm.resume) {
-        setResumeMessage({
-          type: 'error',
-          text:
-            'Please upload your resume.',
-        });
+      formData.append(
+        'department',
+        resumeForm.department.trim()
+      );
 
-        return;
-      }
+      formData.append(
+        'message',
+        resumeForm.message.trim()
+      );
 
-      try {
-        setResumeSubmitting(true);
+      formData.append(
+        'source_page',
+        '/careers'
+      );
 
-        setResumeMessage({
-          type: '',
-          text: '',
-        });
+      formData.append(
+        'resume',
+        resumeForm.resume
+      );
 
-        const formData =
-          new FormData();
+      /* =======================================================
+         HONEYPOT PROTECTION
+      ======================================================= */
 
-        formData.append(
-          'application_type',
-          'GENERAL_RESUME'
-        );
+      formData.append(
+        'website_url',
+        resumeForm.website_url
+      );
 
-        formData.append(
-          'first_name',
-          firstName
-        );
+      /* =======================================================
+         GOOGLE RECAPTCHA V3 TOKEN
+      ======================================================= */
 
-        formData.append(
-          'last_name',
-          lastName
-        );
+      const captchaHeaders = await getRecaptchaHeaders(
+        RECAPTCHA_ACTIONS.CAREER
+      );
 
-        formData.append(
-          'email',
-          resumeForm.email.trim()
-        );
+      /* =======================================================
+         SECURE MULTIPART API REQUEST
+      ======================================================= */
 
-        formData.append(
-          'phone',
-          resumeForm.phone.trim()
-        );
+      const response = await fetch(
+        `${API_URL}/careers/applications`,
+        {
+          method: 'POST',
 
-        formData.append(
-          'department',
-          resumeForm.department.trim()
-        );
+          headers: {
+            ...captchaHeaders,
+          },
 
-        formData.append(
-          'message',
-          resumeForm.message.trim()
-        );
-
-        formData.append(
-          'source_page',
-          '/careers'
-        );
-
-        formData.append(
-          'resume',
-          resumeForm.resume
-        );
-
-        const response = await fetch(
-          `${API_URL}/careers/applications`,
-          {
-            method: 'POST',
-            body: formData,
-          }
-        );
-
-        const result =
-          await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            result.message ||
-              'Failed to submit resume'
-          );
+          body: formData,
         }
+      );
 
-        setResumeMessage({
-          type: 'success',
-          text:
-            'Your resume has been submitted successfully.',
-        });
+      /* =======================================================
+         RESPONSE PARSING
+      ======================================================= */
 
-        setResumeForm(
-          INITIAL_RESUME_FORM
+      const result = await response
+        .json()
+        .catch(() => null);
+
+      /* =======================================================
+         RATE LIMIT ERROR
+      ======================================================= */
+
+      if (response.status === 429) {
+        throw new Error(
+          result?.message ||
+          'Too many requests. Please wait 15 minutes before trying again.'
         );
-
-        const resumeInput =
-          document.getElementById(
-            'general-resume-file'
-          );
-
-        if (resumeInput) {
-          resumeInput.value = '';
-        }
-      } catch (error) {
-        console.error(
-          'Resume Submission Error:',
-          error
-        );
-
-        setResumeMessage({
-          type: 'error',
-          text:
-            error.message ||
-            'Failed to submit your resume.',
-        });
-      } finally {
-        setResumeSubmitting(false);
       }
-    };
+
+      /* =======================================================
+         RESPONSE VALIDATION
+      ======================================================= */
+
+      if (
+        !response.ok ||
+        !result ||
+        result.success === false
+      ) {
+        throw new Error(
+          result?.message ||
+          'Failed to submit resume.'
+        );
+      }
+
+      /* =======================================================
+         SUCCESS NOTIFICATION
+      ======================================================= */
+
+      setResumeMessage({
+        type: 'success',
+        text:
+          'Your resume has been submitted successfully.',
+      });
+
+      /* =======================================================
+         RESET RESUME FORM
+      ======================================================= */
+
+      setResumeForm(
+        INITIAL_RESUME_FORM
+      );
+
+      /* =======================================================
+         RESET FILE INPUT
+      ======================================================= */
+
+      const resumeInput =
+        document.getElementById(
+          'general-resume-file'
+        );
+
+      if (resumeInput) {
+        resumeInput.value = '';
+      }
+
+    } catch (error) {
+      /* =======================================================
+         SECURE ERROR HANDLING
+      ======================================================= */
+
+      // Do not log applicant data or CAPTCHA tokens.
+      console.error('Resume submission failed.');
+
+      setResumeMessage({
+        type: 'error',
+        text:
+          error.message ||
+          'Failed to submit your resume.',
+      });
+
+    } finally {
+      /* =======================================================
+         RELEASE SUBMISSION LOCK
+      ======================================================= */
+
+      resumeSubmissionLock.current = false;
+
+      setResumeSubmitting(false);
+    }
+  };
+
 
   const hasActiveFilters =
     Boolean(
       filters.employmentType ||
-        filters.location ||
-        filters.department
+      filters.location ||
+      filters.department
     );
 
   return (
@@ -725,11 +946,10 @@ const Career = () => {
                         className={`
                           py-10
                           px-6
-                          ${
-                            index !==
+                          ${index !==
                             jobs.length - 1
-                              ? 'border-b border-[#e5e5e5]'
-                              : ''
+                            ? 'border-b border-[#e5e5e5]'
+                            : ''
                           }
                         `}
                       >
@@ -940,11 +1160,10 @@ const Career = () => {
                       p-3
                       text-sm
                       border
-                      ${
-                        resumeMessage.type ===
+                      ${resumeMessage.type ===
                         'success'
-                          ? 'bg-green-50 border-green-200 text-green-700'
-                          : 'bg-red-50 border-red-200 text-red-700'
+                        ? 'bg-green-50 border-green-200 text-green-700'
+                        : 'bg-red-50 border-red-200 text-red-700'
                       }
                     `}
                   >
@@ -952,12 +1171,44 @@ const Career = () => {
                   </div>
                 )}
 
+
                 <form
                   onSubmit={
                     handleSubmitResume
                   }
                   className="space-y-4"
                 >
+                  {/* =====================================================
+      ANTI-SPAM HONEYPOT
+  ===================================================== */}
+
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      left: '-9999px',
+                      top: 'auto',
+                      width: '1px',
+                      height: '1px',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <label htmlFor="general-resume-website-url">
+                      Website
+                    </label>
+
+                    <input
+                      type="text"
+                      id="general-resume-website-url"
+                      name="website_url"
+                      value={resumeForm.website_url}
+                      onChange={handleResumeInputChange}
+                      autoComplete="off"
+                      tabIndex={-1}
+                      disabled={resumeSubmitting}
+                    />
+                  </div>
+
                   <input
                     type="text"
                     name="fullName"
@@ -1066,34 +1317,34 @@ const Career = () => {
                     "
                   />
 
-<div>
-  <label
-    className="
+                  <div>
+                    <label
+                      className="
       block
       text-sm
       font-medium
       text-[#333]
       mb-2
     "
-  >
-    Resume*
-  </label>
+                    >
+                      Resume*
+                    </label>
 
-  <input
-    id="general-resume-file"
-    type="file"
-    name="resume"
-    required
-    accept=".pdf,.doc,.docx"
-    onChange={
-      handleResumeInputChange
-    }
-    className="hidden"
-  />
+                    <input
+                      id="general-resume-file"
+                      type="file"
+                      name="resume"
+                      required
+                      accept=".pdf,.doc,.docx"
+                      onChange={
+                        handleResumeInputChange
+                      }
+                      className="hidden"
+                    />
 
-  <label
-    htmlFor="general-resume-file"
-    className="
+                    <label
+                      htmlFor="general-resume-file"
+                      className="
       group
       flex
       flex-col
@@ -1114,9 +1365,9 @@ const Career = () => {
       hover:border-[#c91f26]
       hover:bg-[#fffafa]
     "
-  >
-    <div
-      className="
+                    >
+                      <div
+                        className="
         flex
         items-center
         justify-center
@@ -1132,70 +1383,70 @@ const Career = () => {
         duration-300
         group-hover:border-[#c91f26]
       "
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        className="w-5 h-5"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4.25A1.75 1.75 0 006.75 20h10.5A1.75 1.75 0 0019 18.25V14"
-        />
-      </svg>
-    </div>
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="w-5 h-5"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4.25A1.75 1.75 0 006.75 20h10.5A1.75 1.75 0 0019 18.25V14"
+                          />
+                        </svg>
+                      </div>
 
-    {resumeForm.resume ? (
-      <>
-        <span
-          className="
+                      {resumeForm.resume ? (
+                        <>
+                          <span
+                            className="
             text-[14px]
             font-semibold
             text-[#161412]
             max-w-full
             truncate
           "
-        >
-          {resumeForm.resume.name}
-        </span>
+                          >
+                            {resumeForm.resume.name}
+                          </span>
 
-        <span className="mt-1 text-[12px] text-[#777]">
-          Click to replace file
-        </span>
-      </>
-    ) : (
-      <>
-        <span
-          className="
+                          <span className="mt-1 text-[12px] text-[#777]">
+                            Click to replace file
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            className="
             text-[15px]
             font-semibold
             text-[#161412]
           "
-        >
-          Upload Your Resume
-        </span>
+                          >
+                            Upload Your Resume
+                          </span>
 
-        <span className="mt-1 text-[12px] text-[#777]">
-          Click here to select a file
-        </span>
-      </>
-    )}
+                          <span className="mt-1 text-[12px] text-[#777]">
+                            Click here to select a file
+                          </span>
+                        </>
+                      )}
 
-    <span
-      className="
+                      <span
+                        className="
         mt-3
         text-[11px]
         text-[#999]
       "
-    >
-      PDF, DOC or DOCX
-    </span>
-  </label>
-</div>
+                      >
+                        PDF, DOC or DOCX
+                      </span>
+                    </label>
+                  </div>
 
                   <button
                     type="submit"

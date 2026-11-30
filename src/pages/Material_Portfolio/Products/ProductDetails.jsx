@@ -1,3 +1,8 @@
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from "../../../utils/recaptcha";
+
 import axios from "axios";
 
 import {
@@ -203,6 +208,8 @@ const ProductDetails = () => {
     setOpenSampleDialog,
   ] = useState(false);
 
+  
+
   const [sampleForm, setSampleForm] = useState({
     firstName: "",
     lastName: "",
@@ -227,6 +234,8 @@ const ProductDetails = () => {
     isSubmittingSample,
     setIsSubmittingSample,
   ] = useState(false);
+
+  const sampleSubmissionLock = useRef(false);
 
   /* =======================================================
      REFS
@@ -1531,161 +1540,194 @@ const isUltraquartz =
     );
   };
 
-  const handleSampleSubmit =
-    async (event) => {
-      event.preventDefault();
 
-      if (
-        !sampleForm.firstName.trim() ||
-        !sampleForm.lastName.trim() ||
-        !sampleForm.streetAddress.trim() ||
-        !sampleForm.city.trim() ||
-        !sampleForm.state.trim() ||
-        !sampleForm.zipCode.trim() ||
-        !sampleForm.email.trim() ||
-        !sampleForm.phone.trim() ||
-        (
-          availableFinishes.length >
-          0 &&
-          !sampleForm.finish.trim()
-        )
-      ) {
-        alert(
-          "Please fill all required fields.",
-        );
+const handleSampleSubmit = async (event) => {
+  event.preventDefault();
 
-        return;
-      }
+  /* =========================================================
+     PREVENT DUPLICATE SUBMISSIONS
+  ========================================================= */
 
-      try {
-        setIsSubmittingSample(
-          true,
-        );
+  if (
+    isSubmittingSample ||
+    sampleSubmissionLock.current
+  ) {
+    return;
+  }
 
-        const API_URL =
-          import.meta.env
-            .VITE_API_URL;
+  /* =========================================================
+     REQUIRED FIELD VALIDATION
+  ========================================================= */
 
-        const payload = {
-          product_id: product.id,
-          product_name: product.name,
-          category_name: product?.stone_categories?.name || "",
+  if (
+    !sampleForm.firstName.trim() ||
+    !sampleForm.lastName.trim() ||
+    !sampleForm.streetAddress.trim() ||
+    !sampleForm.city.trim() ||
+    !sampleForm.state.trim() ||
+    !sampleForm.zipCode.trim() ||
+    !sampleForm.email.trim() ||
+    !sampleForm.phone.trim() ||
+    (
+      availableFinishes.length > 0 &&
+      !sampleForm.finish.trim()
+    )
+  ) {
+    alert("Please fill all required fields.");
+    return;
+  }
 
-          first_name: sampleForm.firstName.trim(),
-          last_name: sampleForm.lastName.trim(),
-          company_name: sampleForm.companyName.trim(),
-          street_address: sampleForm.streetAddress.trim(),
-          suite_number: sampleForm.suiteNumber.trim(),
-          city: sampleForm.city.trim(),
-          county: sampleForm.county.trim(),
-          state: sampleForm.state.trim(),
-          zip_code: sampleForm.zipCode.trim(),
-          email: sampleForm.email.trim(),
-          phone: sampleForm.phone.trim(),
-          finish: sampleForm.finish.trim(),
-          quantity: sampleForm.quantity,
-          remarks: sampleForm.remarks.trim(),
+  /* =========================================================
+     LOCK FORM SUBMISSION
+  ========================================================= */
 
-          // Spam protection
-          website_url: sampleForm.website_url,
-        };
+  sampleSubmissionLock.current = true;
 
-        console.log(
-          "📦 SAMPLE REQUEST PAYLOAD:",
-          payload,
-        );
+  try {
+    setIsSubmittingSample(true);
 
-        console.log(
-          "📡 SAMPLE REQUEST URL:",
-          `${API_URL}/sample-requests`,
-        );
+    const API_URL = import.meta.env.VITE_API_URL;
 
-        const response =
-          await axios.post(
-            `${API_URL}/sample-requests`,
-            payload,
-            {
-              headers: {
-                "Content-Type":
-                  "application/json",
-              },
-            },
-          );
+    /* =======================================================
+       BUILD SAMPLE REQUEST PAYLOAD
+    ======================================================= */
 
-        console.log(
-          "✅ SAMPLE REQUEST RESPONSE:",
-          response.data,
-        );
+    const payload = {
+      product_id: product.id,
+      product_name: product.name,
+      category_name: product?.stone_categories?.name || "",
 
-        if (
-          !response.data?.success
-        ) {
-          throw new Error(
-            response.data?.message ||
-            "Failed to submit sample request.",
-          );
-        }
+      first_name: sampleForm.firstName.trim(),
+      last_name: sampleForm.lastName.trim(),
+      company_name: sampleForm.companyName.trim(),
+      street_address: sampleForm.streetAddress.trim(),
+      suite_number: sampleForm.suiteNumber.trim(),
+      city: sampleForm.city.trim(),
+      county: sampleForm.county.trim(),
+      state: sampleForm.state.trim(),
+      zip_code: sampleForm.zipCode.trim(),
+      email: sampleForm.email.trim(),
+      phone: sampleForm.phone.trim(),
+      finish: sampleForm.finish.trim(),
+      quantity: sampleForm.quantity,
+      remarks: sampleForm.remarks.trim(),
 
-        alert(
-          "Sample request submitted successfully.",
-        );
-
-        setOpenSampleDialog(
-          false,
-        );
-
-        setSampleForm({
-          firstName: "",
-          lastName: "",
-          companyName: "",
-          streetAddress: "",
-          suiteNumber: "",
-          city: "",
-          county: "",
-          state: "",
-          zipCode: "",
-          email: "",
-          phone: "",
-          finish: "",
-          remarks: "",
-          quantity: 1,
-
-          // Reset spam protection
-          website_url: "",
-        });
-      } catch (error) {
-        console.error(
-          "❌ SAMPLE REQUEST FAILED:",
-          error,
-        );
-
-        console.error(
-          "STATUS:",
-          error.response?.status,
-        );
-
-        console.error(
-          "BACKEND RESPONSE:",
-          error.response?.data,
-        );
-
-        console.error(
-          "REQUEST URL:",
-          error.config?.url,
-        );
-
-        alert(
-          error.response?.data
-            ?.message ||
-          error.message ||
-          "Unable to submit sample request. Please try again.",
-        );
-      } finally {
-        setIsSubmittingSample(
-          false,
-        );
-      }
+      // Preserve actual honeypot value.
+      website_url: sampleForm.website_url,
     };
+
+    /* =======================================================
+       GOOGLE RECAPTCHA V3 TOKEN
+    ======================================================= */
+
+    const captchaHeaders = await getRecaptchaHeaders(
+      RECAPTCHA_ACTIONS.SAMPLE
+    );
+
+    /* =======================================================
+       SECURE API REQUEST
+    ======================================================= */
+
+    const response = await axios.post(
+      `${API_URL}/sample-requests`,
+      payload,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders,
+        },
+      }
+    );
+
+    /* =======================================================
+       RESPONSE VALIDATION
+    ======================================================= */
+
+    if (!response.data?.success) {
+      throw new Error(
+        response.data?.message ||
+          "Failed to submit sample request."
+      );
+    }
+
+    /* =======================================================
+       SUCCESS NOTIFICATION
+    ======================================================= */
+
+    alert("Sample request submitted successfully.");
+
+    setOpenSampleDialog(false);
+
+    /* =======================================================
+       RESET SAMPLE REQUEST FORM
+    ======================================================= */
+
+    setSampleForm({
+      firstName: "",
+      lastName: "",
+      companyName: "",
+      streetAddress: "",
+      suiteNumber: "",
+      city: "",
+      county: "",
+      state: "",
+      zipCode: "",
+      email: "",
+      phone: "",
+      finish: "",
+      remarks: "",
+      quantity: 1,
+
+      // Reset honeypot.
+      website_url: "",
+    });
+
+  } catch (error) {
+    /* =======================================================
+       SECURE ERROR HANDLING
+    ======================================================= */
+
+    const status = error.response?.status;
+
+    // Do not log customer information or CAPTCHA tokens.
+    console.error("Sample request failed", {
+      status: status || "CLIENT_ERROR",
+    });
+
+    /* =======================================================
+       RATE LIMIT ERROR
+    ======================================================= */
+
+    if (status === 429) {
+      alert(
+        error.response?.data?.message ||
+          "Too many requests. Please wait 15 minutes before trying again."
+      );
+
+      return;
+    }
+
+    /* =======================================================
+       GENERAL ERROR
+    ======================================================= */
+
+    alert(
+      error.response?.data?.message ||
+        error.message ||
+        "Unable to submit sample request. Please try again."
+    );
+
+  } finally {
+    /* =======================================================
+       RELEASE SUBMISSION LOCK
+    ======================================================= */
+
+    sampleSubmissionLock.current = false;
+
+    setIsSubmittingSample(false);
+  }
+};
+
 
 
   const handleCategoryNavigation =

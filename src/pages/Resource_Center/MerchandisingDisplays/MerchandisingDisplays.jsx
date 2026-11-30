@@ -1,7 +1,13 @@
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
+
+import {
+  getRecaptchaHeaders,
+  RECAPTCHA_ACTIONS,
+} from "../../../utils/recaptcha";
 
 import axios from "axios";
 
@@ -296,6 +302,8 @@ const RequestDisplayModal = ({
     setSubmitting,
   ] = useState(false);
 
+  const displaySubmissionLock = useRef(false);
+
   /* =======================================================
      LOCK BODY
   ======================================================= */
@@ -375,196 +383,201 @@ const RequestDisplayModal = ({
      SUBMIT
   ======================================================= */
 
-  const handleSubmit =
-    async (
-      event,
-    ) => {
-      event.preventDefault();
 
-      if (submitting) {
-        return;
-      }
+const handleSubmit = async (event) => {
+  event.preventDefault();
 
-      /* ===================================================
-         REQUIRED FIELD VALIDATION
-      =================================================== */
+  /* =========================================================
+     PREVENT DUPLICATE SUBMISSIONS
+  ========================================================= */
 
-      if (
-        !form.name.trim() ||
-        !form.email.trim() ||
-        !form.phone.trim() ||
-        !form.company.trim() ||
-        !form.display.trim() ||
-        !form.streetAddress.trim() ||
-        !form.city.trim() ||
-        !form.state.trim() ||
-        !form.zipCode.trim()
-      ) {
-        alert(
-          "Please fill all required fields.",
-        );
+  if (
+    submitting ||
+    displaySubmissionLock.current
+  ) {
+    return;
+  }
 
-        return;
-      }
+  /* =========================================================
+     REQUIRED FIELD VALIDATION
+  ========================================================= */
 
-      /* ===================================================
-         EMAIL VALIDATION
-      =================================================== */
+  if (
+    !form.name.trim() ||
+    !form.email.trim() ||
+    !form.phone.trim() ||
+    !form.company.trim() ||
+    !form.display.trim() ||
+    !form.streetAddress.trim() ||
+    !form.city.trim() ||
+    !form.state.trim() ||
+    !form.zipCode.trim()
+  ) {
+    alert("Please fill all required fields.");
+    return;
+  }
 
-      const emailPattern =
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  /* =========================================================
+     EMAIL VALIDATION
+  ========================================================= */
 
-      if (
-        !emailPattern.test(
-          form.email.trim(),
-        )
-      ) {
-        alert(
-          "Please enter a valid email address.",
-        );
+  const emailPattern =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-        return;
-      }
+  if (!emailPattern.test(form.email.trim())) {
+    alert("Please enter a valid email address.");
+    return;
+  }
 
-      try {
-        setSubmitting(
-          true,
-        );
+  /* =========================================================
+     LOCK FORM SUBMISSION
+  ========================================================= */
 
-        const API_URL =
-          import.meta.env
-            .VITE_API_URL;
+  displaySubmissionLock.current = true;
 
-        /* =================================================
-           PAYLOAD
-        ================================================= */
+  try {
+    setSubmitting(true);
 
-        const payload = {
-          name:
-            form.name.trim(),
+    const API_URL = import.meta.env.VITE_API_URL;
 
-          email:
-            form.email
-              .trim()
-              .toLowerCase(),
+    /* =======================================================
+       BUILD DISPLAY REQUEST PAYLOAD
+    ======================================================= */
 
-          phone:
-            form.phone.trim(),
+    const payload = {
+      name: form.name.trim(),
 
-          company:
-            form.company.trim(),
+      email: form.email
+        .trim()
+        .toLowerCase(),
 
-          display:
-            form.display.trim(),
+      phone: form.phone.trim(),
 
-          concerned_person_name:
-            form.concernedPersonName.trim(),
+      company: form.company.trim(),
 
-          concerned_person_phone:
-            form.concernedPersonPhone.trim(),
+      display: form.display.trim(),
 
-          street_address:
-            form.streetAddress.trim(),
+      concerned_person_name:
+        form.concernedPersonName.trim(),
 
-          suite_number:
-            form.suiteNumber.trim(),
+      concerned_person_phone:
+        form.concernedPersonPhone.trim(),
 
-          city:
-            form.city.trim(),
+      street_address:
+        form.streetAddress.trim(),
 
-          county:
-            form.county.trim(),
+      suite_number:
+        form.suiteNumber.trim(),
 
-          state:
-            form.state.trim(),
+      city: form.city.trim(),
 
-          zip_code:
-            form.zipCode.trim(),
+      county: form.county.trim(),
 
-          message:
-            form.message.trim(),
+      state: form.state.trim(),
 
-          website_url:
-            form.website_url,
-        };
+      zip_code: form.zipCode.trim(),
 
-        /* =================================================
-           API REQUEST
-        ================================================= */
+      message: form.message.trim(),
 
-        const response =
-          await axios.post(
-            `${API_URL}/display-request`,
-            payload,
-            {
-              headers: {
-                "Content-Type":
-                  "application/json",
-              },
-            },
-          );
-
-        console.log(
-          "DISPLAY REQUEST RESPONSE:",
-          response.data,
-        );
-
-        if (
-          response.data
-            ?.success ===
-          false
-        ) {
-          throw new Error(
-            response.data
-              ?.message ||
-              "Failed to submit display request.",
-          );
-        }
-
-        alert(
-          response.data
-            ?.message ||
-            "Display request submitted successfully.",
-        );
-
-        onClose();
-      } catch (error) {
-        console.error(
-          "DISPLAY REQUEST FAILED:",
-          error,
-        );
-
-        console.error(
-          "STATUS:",
-          error.response
-            ?.status,
-        );
-
-        console.error(
-          "BACKEND RESPONSE:",
-          error.response
-            ?.data,
-        );
-
-        console.error(
-          "REQUEST URL:",
-          error.config
-            ?.url,
-        );
-
-        alert(
-          error.response
-            ?.data
-            ?.message ||
-            error.message ||
-            "Unable to submit display request. Please try again.",
-        );
-      } finally {
-        setSubmitting(
-          false,
-        );
-      }
+      // Preserve actual honeypot value.
+      website_url: form.website_url,
     };
+
+    /* =======================================================
+       GOOGLE RECAPTCHA V3 TOKEN
+    ======================================================= */
+
+    const captchaHeaders = await getRecaptchaHeaders(
+      RECAPTCHA_ACTIONS.DISPLAY
+    );
+
+    /* =======================================================
+       SECURE API REQUEST
+    ======================================================= */
+
+    const response = await axios.post(
+      `${API_URL}/display-request`,
+      payload,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders,
+        },
+      }
+    );
+
+    /* =======================================================
+       RESPONSE VALIDATION
+    ======================================================= */
+
+    if (response.data?.success === false) {
+      throw new Error(
+        response.data?.message ||
+          "Failed to submit display request."
+      );
+    }
+
+    /* =======================================================
+       SUCCESS NOTIFICATION
+    ======================================================= */
+
+    alert(
+      response.data?.message ||
+        "Display request submitted successfully."
+    );
+
+    /* =======================================================
+       CLOSE DISPLAY REQUEST DIALOG
+    ======================================================= */
+
+    onClose();
+
+  } catch (error) {
+    /* =======================================================
+       SECURE ERROR HANDLING
+    ======================================================= */
+
+    const status = error.response?.status;
+
+    // Do not log customer information or CAPTCHA tokens.
+    console.error("Display request failed", {
+      status: status || "CLIENT_ERROR",
+    });
+
+    /* =======================================================
+       RATE LIMIT ERROR
+    ======================================================= */
+
+    if (status === 429) {
+      alert(
+        error.response?.data?.message ||
+          "Too many requests. Please wait 15 minutes before trying again."
+      );
+
+      return;
+    }
+
+    /* =======================================================
+       GENERAL ERROR
+    ======================================================= */
+
+    alert(
+      error.response?.data?.message ||
+        error.message ||
+        "Unable to submit display request. Please try again."
+    );
+
+  } finally {
+    /* =======================================================
+       RELEASE SUBMISSION LOCK
+    ======================================================= */
+
+    displaySubmissionLock.current = false;
+
+    setSubmitting(false);
+  }
+};
+
 
   /* =======================================================
      PORTAL
