@@ -1,0 +1,4 @@
+Contact: mailto:developer@ultrastones.com
+Expires: 2027-11-30T23:59:59Z
+Preferred-Languages: en
+Canonical: https://www.ultrastones.com/.well-known/security.txt
