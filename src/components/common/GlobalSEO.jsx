@@ -27,137 +27,275 @@ const GLOBAL_SCHEMA_TYPES = new Set([
   "WebSite",
 ]);
 
+// ============================================================
+// SCHEMA HELPERS
+// ============================================================
+
 function getSchemaTypes(schema) {
-  const items = Array.isArray(schema)
-    ? schema
-    : schema?.["@graph"]
-      ? schema["@graph"]
-      : [schema];
+  if (!schema || typeof schema !== "object") {
+    return [];
+  }
 
-  return items.flatMap((item) => {
-    const type = item?.["@type"];
+  if (Array.isArray(schema)) {
+    return schema.flatMap(getSchemaTypes);
+  }
 
-    return Array.isArray(type)
-      ? type
-      : type
-        ? [type]
-        : [];
-  });
+  const rawTypes = Array.isArray(schema["@type"])
+    ? schema["@type"]
+    : schema["@type"]
+      ? [schema["@type"]]
+      : [];
+
+  const types = rawTypes
+    .filter((type) => typeof type === "string")
+    .map((type) =>
+      type.replace(/^https?:\/\/schema\.org\//, "")
+    );
+
+  if (Array.isArray(schema["@graph"])) {
+    types.push(
+      ...schema["@graph"].flatMap(getSchemaTypes)
+    );
+  }
+
+  return [...new Set(types)];
 }
 
+function isGlobalSchema(schema) {
+  const types = getSchemaTypes(schema);
+
+  return (
+    types.length > 0 &&
+    types.every((type) =>
+      GLOBAL_SCHEMA_TYPES.has(type)
+    )
+  );
+}
+
+function isHelmetManaged(element) {
+  return (
+    element.hasAttribute("data-rh") ||
+    element.hasAttribute("data-react-helmet")
+  );
+}
+
+function parseSchemaElement(element) {
+  try {
+    const parsed = JSON.parse(
+      element.textContent || ""
+    );
+
+    return parsed &&
+      typeof parsed === "object"
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function stableSerialize(value) {
+  if (Array.isArray(value)) {
+    return (
+      "[" +
+      value.map(stableSerialize).join(",") +
+      "]"
+    );
+  }
+
+  if (value && typeof value === "object") {
+    return (
+      "{" +
+      Object.keys(value)
+        .sort()
+        .map(
+          (key) =>
+            JSON.stringify(key) +
+            ":" +
+            stableSerialize(value[key])
+        )
+        .join(",") +
+      "}"
+    );
+  }
+
+  return JSON.stringify(value);
+}
+
+// ============================================================
+// EXTRACT SEO FROM BACKEND HTML
+// ============================================================
+
 function getMeta(head, attribute, name) {
-  return head.querySelector(
-    `meta[${attribute}="${name}"]`
-  )?.getAttribute("content") || "";
+  return (
+    head
+      .querySelector(
+        `meta[${attribute}="${name}"]`
+      )
+      ?.getAttribute("content") || ""
+  );
 }
 
 function extractSeo(html) {
-  const documentObject = new DOMParser().parseFromString(
-    html,
-    "text/html"
-  );
+  const documentObject =
+    new DOMParser().parseFromString(
+      html,
+      "text/html"
+    );
 
   const head = documentObject.head;
 
   const schemas = [];
+  const seenSchemas = new Set();
 
-  head.querySelectorAll(
-    'script[type="application/ld+json"]'
-  ).forEach((script) => {
-    try {
-      const parsed = JSON.parse(script.textContent);
+  head
+    .querySelectorAll(
+      'script[type="application/ld+json"]'
+    )
+    .forEach((script) => {
+      const parsed = parseSchemaElement(script);
 
-      const types = getSchemaTypes(parsed);
+      if (!parsed) return;
 
-      if (
-        !types.length ||
-        !types.every((type) =>
-          GLOBAL_SCHEMA_TYPES.has(type)
-        )
-      ) {
-        schemas.push(parsed);
+      // Global schemas already exist in index.html.
+      if (isGlobalSchema(parsed)) {
+        return;
       }
-    } catch {
-      // Ignore invalid schema.
-    }
-  });
+
+      const signature = stableSerialize(parsed);
+
+      if (seenSchemas.has(signature)) {
+        return;
+      }
+
+      seenSchemas.add(signature);
+      schemas.push(parsed);
+    });
 
   return {
     title:
-      head.querySelector("title")?.textContent || "",
+      head.querySelector("title")?.textContent ||
+      "",
+
     canonical:
-      head.querySelector('link[rel="canonical"]')
+      head
+        .querySelector('link[rel="canonical"]')
         ?.getAttribute("href") || "",
+
     description: getMeta(
       head,
       "name",
       "description"
     ),
-    robots: getMeta(head, "name", "robots"),
-    ogType: getMeta(head, "property", "og:type"),
-    ogTitle: getMeta(head, "property", "og:title"),
+
+    robots: getMeta(
+      head,
+      "name",
+      "robots"
+    ),
+
+    ogType: getMeta(
+      head,
+      "property",
+      "og:type"
+    ),
+
+    ogTitle: getMeta(
+      head,
+      "property",
+      "og:title"
+    ),
+
     ogDescription: getMeta(
       head,
       "property",
       "og:description"
     ),
-    ogUrl: getMeta(head, "property", "og:url"),
-    ogImage: getMeta(head, "property", "og:image"),
+
+    ogUrl: getMeta(
+      head,
+      "property",
+      "og:url"
+    ),
+
+    ogImage: getMeta(
+      head,
+      "property",
+      "og:image"
+    ),
+
     twitterCard: getMeta(
       head,
       "name",
       "twitter:card"
     ),
+
     twitterTitle: getMeta(
       head,
       "name",
       "twitter:title"
     ),
+
     twitterDescription: getMeta(
       head,
       "name",
       "twitter:description"
     ),
+
     twitterImage: getMeta(
       head,
       "name",
       "twitter:image"
     ),
+
     schemas,
   };
 }
 
+// ============================================================
+// METADATA SYNCHRONIZATION
+// ============================================================
+
 function setMeta(attribute, name, value) {
-  const selector = `meta[${attribute}="${name}"]`;
+  const selector =
+    `meta[${attribute}="${name}"]`;
 
   const elements = [
     ...document.head.querySelectorAll(selector),
   ];
 
   if (!value) {
-    elements.forEach((element) => element.remove());
+    elements.forEach((element) =>
+      element.remove()
+    );
+
     return;
   }
 
   const preferred =
-    elements.find((element) =>
-      element.hasAttribute("data-rh")
-    ) ||
+    elements.find(isHelmetManaged) ||
     elements[0];
 
   const meta =
-    preferred || document.createElement("meta");
+    preferred ||
+    document.createElement("meta");
 
   meta.setAttribute(attribute, name);
   meta.setAttribute("content", value);
 
   if (!preferred) {
-    meta.setAttribute("data-ultra-global-seo", "true");
+    meta.setAttribute(
+      "data-ultra-global-seo",
+      "true"
+    );
+
     document.head.appendChild(meta);
   }
 
   elements.forEach((element) => {
-    if (element !== meta) element.remove();
+    if (element !== meta) {
+      element.remove();
+    }
   });
 }
 
@@ -169,13 +307,12 @@ function setCanonical(value) {
   ];
 
   const preferred =
-    elements.find((element) =>
-      element.hasAttribute("data-rh")
-    ) ||
+    elements.find(isHelmetManaged) ||
     elements[0];
 
   const link =
-    preferred || document.createElement("link");
+    preferred ||
+    document.createElement("link");
 
   link.setAttribute("rel", "canonical");
   link.setAttribute("href", value);
@@ -185,47 +322,104 @@ function setCanonical(value) {
       "data-ultra-global-seo",
       "true"
     );
+
     document.head.appendChild(link);
   }
 
   elements.forEach((element) => {
-    if (element !== link) element.remove();
+    if (element !== link) {
+      element.remove();
+    }
   });
 }
 
-function synchronizeSchemas(schemas) {
-  document.head.querySelectorAll(
-    'script[data-ultra-global-schema="true"]'
-  ).forEach((element) => element.remove());
+// ============================================================
+// PAGE SCHEMA CLEANUP
+// ============================================================
 
-  // Preserve Organization and WebSite schemas.
-  // Remove page-specific schemas from previous routes.
-  document.head.querySelectorAll(
-    'script[type="application/ld+json"]'
-  ).forEach((element) => {
-    try {
-      const parsed = JSON.parse(element.textContent);
-      const types = getSchemaTypes(parsed);
-
-      if (
-        types.length &&
-        types.every((type) =>
-          GLOBAL_SCHEMA_TYPES.has(type)
-        )
-      ) {
+function removeManagedPageSchemas() {
+  document.head
+    .querySelectorAll(
+      'script[type="application/ld+json"]'
+    )
+    .forEach((element) => {
+      // Helmet controls its own script lifecycle.
+      if (isHelmetManaged(element)) {
         return;
       }
 
-      element.remove();
-    } catch {
-      // Preserve unrelated scripts.
-    }
-  });
+      const parsed = parseSchemaElement(element);
+
+      // Preserve global Organization and WebSite.
+      if (parsed && isGlobalSchema(parsed)) {
+        return;
+      }
+
+      const isServerPageSchema =
+        element.getAttribute(
+          "data-ultra-page-schema"
+        ) === "true";
+
+      const isGlobalPageSchema =
+        element.getAttribute(
+          "data-ultra-global-schema"
+        ) === "true";
+
+      // Remove only schemas owned by our SEO system.
+      if (
+        isServerPageSchema ||
+        isGlobalPageSchema
+      ) {
+        element.remove();
+      }
+    });
+}
+
+// ============================================================
+// JSON-LD SYNCHRONIZATION
+// ============================================================
+
+function synchronizeSchemas(schemas) {
+  removeManagedPageSchemas();
+
+  const existingSchemas = new Set();
+
+  // Preserve existing global, Helmet-managed
+  // and unrelated JSON-LD scripts.
+  document.head
+    .querySelectorAll(
+      'script[type="application/ld+json"]'
+    )
+    .forEach((element) => {
+      const parsed = parseSchemaElement(element);
+
+      if (parsed) {
+        existingSchemas.add(
+          stableSerialize(parsed)
+        );
+      }
+    });
 
   schemas.forEach((schema) => {
-    const script = document.createElement("script");
+    if (!schema || typeof schema !== "object") {
+      return;
+    }
+
+    if (isGlobalSchema(schema)) {
+      return;
+    }
+
+    const signature = stableSerialize(schema);
+
+    if (existingSchemas.has(signature)) {
+      return;
+    }
+
+    const script =
+      document.createElement("script");
 
     script.type = "application/ld+json";
+
     script.setAttribute(
       "data-ultra-global-schema",
       "true"
@@ -235,8 +429,14 @@ function synchronizeSchemas(schemas) {
       .replace(/</g, "\\u003c");
 
     document.head.appendChild(script);
+
+    existingSchemas.add(signature);
   });
 }
+
+// ============================================================
+// APPLY SEO
+// ============================================================
 
 function applySeo(seo, pathname) {
   const canonical =
@@ -254,29 +454,62 @@ function applySeo(seo, pathname) {
     ["name", "robots", seo.robots],
     ["property", "og:type", seo.ogType],
     ["property", "og:title", seo.ogTitle],
+
     [
       "property",
       "og:description",
       seo.ogDescription,
     ],
-    ["property", "og:url", seo.ogUrl || canonical],
-    ["property", "og:image", seo.ogImage],
-    ["name", "twitter:card", seo.twitterCard],
-    ["name", "twitter:title", seo.twitterTitle],
+
+    [
+      "property",
+      "og:url",
+      seo.ogUrl || canonical,
+    ],
+
+    [
+      "property",
+      "og:image",
+      seo.ogImage,
+    ],
+
+    [
+      "name",
+      "twitter:card",
+      seo.twitterCard,
+    ],
+
+    [
+      "name",
+      "twitter:title",
+      seo.twitterTitle,
+    ],
+
     [
       "name",
       "twitter:description",
       seo.twitterDescription,
     ],
-    ["name", "twitter:image", seo.twitterImage],
+
+    [
+      "name",
+      "twitter:image",
+      seo.twitterImage,
+    ],
   ];
 
-  metadata.forEach(([attribute, name, value]) => {
-    setMeta(attribute, name, value);
-  });
+  metadata.forEach(
+    ([attribute, name, value]) => {
+      setMeta(attribute, name, value);
+    }
+  );
 
   synchronizeSchemas(seo.schemas);
 }
+
+// ============================================================
+// ROUTE HELPERS
+// ============================================================
 
 function isProductRoute(pathname) {
   return /^\/product\/[^/]+\/[^/]+\/?$/.test(
@@ -284,17 +517,44 @@ function isProductRoute(pathname) {
   );
 }
 
+// ============================================================
+// GLOBAL SEO COMPONENT
+// ============================================================
+
 export default function GlobalSEO() {
   const location = useLocation();
+
   const requestId = useRef(0);
+
+  const previousPathname = useRef(null);
 
   useEffect(() => {
     const pathname = location.pathname;
+
     const currentRequest = ++requestId.current;
+
     const controller = new AbortController();
 
-    // ProductDetails already has its own SEO component.
-    // Avoid competing with its React Helmet updates.
+    const isRouteChange =
+      previousPathname.current !== null &&
+      previousPathname.current !== pathname;
+
+    previousPathname.current = pathname;
+
+    // Remove outdated managed page schemas only
+    // when navigating between different routes.
+    //
+    // Preserve initial server-rendered schemas
+    // until the current page takes ownership.
+    if (isRouteChange) {
+      removeManagedPageSchemas();
+    }
+
+    // ProductDetails already has its own SEO
+    // component and React Helmet integration.
+    //
+    // Avoid competing with Product and
+    // BreadcrumbList schema generation.
     if (isProductRoute(pathname)) {
       return () => controller.abort();
     }
@@ -319,6 +579,7 @@ export default function GlobalSEO() {
 
         const html = await response.text();
 
+        // Ignore cancelled or outdated requests.
         if (
           controller.signal.aborted ||
           currentRequest !== requestId.current

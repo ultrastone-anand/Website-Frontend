@@ -715,9 +715,20 @@ const handleSubmit = async (event) => {
                   <Link to={`/locations/${showroom.slug}`} className="text-[13px] font-semibold text-[#222] hover:text-[#c91f26]">{showroom.name}</Link>
                   <div className="mt-2 flex items-start gap-2 text-[12px] leading-5 text-[#666]">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-4 w-4 shrink-0 text-[#c91f26]"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
-                    <div className="min-w-0">{showroom.address || "-"}<br />
-                    {[showroom.city, showroom.state].filter(Boolean).join(", ")}{showroom.zip_code ? ` ${showroom.zip_code}` : ""}
-                  </div>
+                   <div className="min-w-0">
+  {showroom.address || "-"}
+  {showroom.state || showroom.zip_code ? (
+    <>
+      <br />
+      {[
+        showroom.state,
+        showroom.zip_code,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    </>
+  ) : null}
+</div>
                   </div>
                   <div className="mt-2 space-y-2 text-[12px] leading-5 text-[#555]">
                     {(showroom.primary_phone || showroom.secondary_phone || showroom.company_phone) && (

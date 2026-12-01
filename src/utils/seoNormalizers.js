@@ -330,6 +330,48 @@ export function normalizeProductSeo(
     schemaList.push(productSchema);
   }
 
+  // Generate automatic product breadcrumbs.
+const categorySlug =
+  product.stone_categories?.slug ||
+  product.category_slug ||
+  routeCategorySlug;
+
+if (
+  canonical &&
+  isValidValue(categorySlug) &&
+  !containsSchemaType(customSchema, "BreadcrumbList")
+) {
+  schemaList.push({
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "@id": `${canonical}#breadcrumb`,
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: `${SITE_URL}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name:
+          category ||
+          String(categorySlug).replace(/-/g, " "),
+        item:
+          `${SITE_URL}/product-category/` +
+          encodeURIComponent(String(categorySlug).trim()),
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: productName,
+        item: canonical,
+      },
+    ],
+  });
+}
+
   // Preserve existing FAQ schema behavior.
   const activeFaqs = Array.isArray(product.faqs)
     ? product.faqs.filter(
