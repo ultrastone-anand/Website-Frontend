@@ -221,10 +221,8 @@ function parseSchemaElement(element) {
 // ============================================================
 
 function synchronizePageSchemas(schemaList) {
-  const head = document.head;
-
   const scripts = [
-    ...head.querySelectorAll(
+    ...document.querySelectorAll(
       'script[type="application/ld+json"]'
     ),
   ];
@@ -233,56 +231,51 @@ function synchronizePageSchemas(schemaList) {
     schemaList.map(stableSerialize)
   );
 
-  const frontendScripts = scripts.filter(
-    (element) => {
-      if (!isHelmetManaged(element)) {
-        return false;
-      }
+  if (expectedSchemas.size === 0) {
+    return;
+  }
 
-      const parsed = parseSchemaElement(element);
+  const committedSchemas = new Set();
 
-      if (!parsed) return false;
+  scripts.forEach((element) => {
+    if (
+      element.getAttribute(
+        "data-ultra-client-schema"
+      ) !== "true"
+    ) {
+      return;
+    }
 
-      return expectedSchemas.has(
+    const parsed = parseSchemaElement(element);
+
+    if (parsed) {
+      committedSchemas.add(
         stableSerialize(parsed)
       );
     }
-  );
+  });
 
-  // Wait until Helmet has committed the current schemas.
-  // This prevents removing server schemas too early.
-  const committedSchemas = new Set(
-    frontendScripts
-      .map(parseSchemaElement)
-      .filter(Boolean)
-      .map(stableSerialize)
+  const frontendReady = [
+    ...expectedSchemas,
+  ].every((signature) =>
+    committedSchemas.has(signature)
   );
-
-  const frontendReady =
-    expectedSchemas.size > 0 &&
-    [...expectedSchemas].every((signature) =>
-      committedSchemas.has(signature)
-    );
 
   if (!frontendReady) {
     return;
   }
 
   scripts.forEach((element) => {
-    // Never remove Helmet-managed scripts manually.
-    // Helmet is responsible for their lifecycle.
-    if (isHelmetManaged(element)) {
+    if (
+      isHelmetManaged(element) ||
+      element.hasAttribute("data-ultra-client-schema")
+    ) {
       return;
     }
 
     const parsed = parseSchemaElement(element);
 
-    if (!parsed) {
-      return;
-    }
-
-    // Preserve global Organization and WebSite schemas.
-    if (isGlobalSchema(parsed)) {
+    if (!parsed || isGlobalSchema(parsed)) {
       return;
     }
 
@@ -291,22 +284,14 @@ function synchronizePageSchemas(schemaList) {
         "data-ultra-page-schema"
       ) === "true";
 
-    const isGlobalSeoPageSchema =
+    const isGlobalPageSchema =
       element.getAttribute(
         "data-ultra-global-schema"
       ) === "true";
 
-    const isExactDuplicate =
-      committedSchemas.has(
-        stableSerialize(parsed)
-      );
-
-    // Remove old server-managed page schemas after
-    // the frontend has committed its replacement.
     if (
       isServerPageSchema ||
-      isGlobalSeoPageSchema ||
-      isExactDuplicate
+      isGlobalPageSchema
     ) {
       element.remove();
     }
@@ -649,6 +634,7 @@ export default function SEO({
         <script
           key={index}
           type="application/ld+json"
+          data-ultra-client-schema="true"
         >
           {JSON.stringify(schemaItem).replace(
             /</g,
