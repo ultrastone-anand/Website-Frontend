@@ -731,14 +731,30 @@ const handleSubmit = async (event) => {
 </div>
                   </div>
                   <div className="mt-2 space-y-2 text-[12px] leading-5 text-[#555]">
-                    {(showroom.primary_phone || showroom.secondary_phone || showroom.company_phone) && (
+                    {(showroom.primary_phone || showroom.secondary_phone) && (
                       <div className="flex items-start gap-2">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-4 w-4 shrink-0 text-[#c91f26]"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.6 3a2 2 0 0 1-.6 2.1L7.8 10a16 16 0 0 0 6 6l1.2-1.3a2 2 0 0 1 2.1-.6l3 .6a2 2 0 0 1 1.9 2.2Z"/></svg>
                         <div className="min-w-0 space-y-0.5">
-                    {[["Primary", showroom.primary_phone], ["Secondary", showroom.secondary_phone], ["Company", showroom.company_phone]].map(([label, phone]) => phone && (
+                    {[["Primary", showroom.primary_phone], ["Secondary", showroom.secondary_phone]].map(([label, phone]) => phone && (
                       <p key={label}><a aria-label={`${label} phone: ${phone}`} href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="hover:text-[#c91f26]">{phone}</a></p>
                     ))}
                         </div>
+                      </div>
+                    )}
+                    {/* FAX NUMBER */}
+                    {showroom.company_phone && (
+                      <div className="flex items-start gap-2">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-4 w-4 shrink-0 text-[#c91f26]">
+                          <path d="M6 9V3h12v6" />
+                          <rect x="3" y="9" width="18" height="9" rx="2" />
+                          <path d="M6 14h12v7H6z" />
+                          <path d="M17 12h1" />
+                          <path d="M9 17h6" />
+                        </svg>
+                        <p className="min-w-0">
+                          {showroom.company_phone}
+                          <span className="ml-1 text-[11px] text-[#777]">(Fax)</span>
+                        </p>
                       </div>
                     )}
                     {showroom.email && (
