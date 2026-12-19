@@ -243,9 +243,7 @@ export function normalizeProductSeo(
 
   const image = getProductImage(product);
 
-  const customSchema = parseSchema(
-    seo.schema_markup
-  );
+
 
   const category =
     product.stone_categories?.name ||
@@ -318,17 +316,9 @@ export function normalizeProductSeo(
       additionalProperty;
   }
 
-  const schemaList = [];
+// Always use automatically generated Product schema.
+const schemaList = [productSchema];
 
-  if (customSchema) {
-    schemaList.push(customSchema);
-  }
-
-  if (
-    !containsSchemaType(customSchema, "Product")
-  ) {
-    schemaList.push(productSchema);
-  }
 
   // Generate automatic product breadcrumbs.
 const categorySlug =
@@ -338,8 +328,7 @@ const categorySlug =
 
 if (
   canonical &&
-  isValidValue(categorySlug) &&
-  !containsSchemaType(customSchema, "BreadcrumbList")
+  isValidValue(categorySlug)
 ) {
   schemaList.push({
     "@context": "https://schema.org",
@@ -382,10 +371,7 @@ if (
       )
     : [];
 
-  if (
-    activeFaqs.length > 0 &&
-    !containsSchemaType(customSchema, "FAQPage")
-  ) {
+  if (activeFaqs.length > 0) {
     schemaList.push({
       "@context": "https://schema.org",
       "@type": "FAQPage",
