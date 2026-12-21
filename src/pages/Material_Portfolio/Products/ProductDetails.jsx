@@ -15,12 +15,12 @@
 
   import { createPortal } from "react-dom";
 
-  import {
-    useParams,
-    useNavigate,
-    useLocation,
-    Link,
-  } from "react-router-dom";
+import {
+  useParams,
+  useNavigate,
+  useLocation,
+  Link,
+} from "react-router-dom";
 
   import {
     ChevronDown,
@@ -3011,27 +3011,17 @@
                     className="flex gap-6 overflow-x-auto scroll-smooth scrollbar-hide"
                   >
                     {relatedProducts.map(
-                      (item) => (
-                        <RelatedProductCard
-                          key={
-                            item.id ||
-                            item.slug
-                          }
-                          item={
-                            item
-                          }
-                          navigate={
-                            navigate
-                          }
-                          defaultCategorySlug={
-                            product
-                              .stone_categories
-                              ?.slug ||
-                            categorySlug
-                          }
-                        />
-                      ),
-                    )}
+  (item) => (
+    <RelatedProductCard
+      key={item.id || item.slug}
+      item={item}
+      defaultCategorySlug={
+        product.stone_categories?.slug ||
+        categorySlug
+      }
+    />
+  ),
+)}
                   </div>
                 </div>
               </section>
@@ -4312,149 +4302,129 @@
     RELATED PRODUCT
   ========================================================= */
 
-  const RelatedProductCard = ({
-    item,
-    navigate,
-    defaultCategorySlug,
-  }) => {
-    const itemCategorySlug =
-      item
-        ?.stone_categories
-        ?.slug ||
-      item?.category_slug ||
-      item?.categorySlug ||
-      defaultCategorySlug;
+const RelatedProductCard = ({
+  item,
+  defaultCategorySlug,
+}) => {
+  const itemCategorySlug =
+    item?.stone_categories?.slug ||
+    item?.category_slug ||
+    item?.categorySlug ||
+    defaultCategorySlug;
 
-    const closeupMedia =
-      item.media?.find(
-        (media) =>
-          media.media_type ===
-          "CLOSEUP_IMAGE",
-      );
+  const closeupMedia =
+    item.media?.find(
+      (media) =>
+        media.media_type === "CLOSEUP_IMAGE",
+    );
 
-    const slabMedia =
-      item.media?.find(
-        (media) =>
-          media.media_type ===
-          "SLAB_IMAGE",
-      );
+  const slabMedia =
+    item.media?.find(
+      (media) =>
+        media.media_type === "SLAB_IMAGE",
+    );
 
-    const imageUrl =
-      item.closeup_image ||
-      item.closeup_image_url ||
-      item.thumbnail_url ||
-      closeupMedia?.media_url ||
-      slabMedia?.media_url ||
-      null;
+  const imageUrl =
+    item.closeup_image ||
+    item.closeup_image_url ||
+    item.thumbnail_url ||
+    closeupMedia?.media_url ||
+    slabMedia?.media_url ||
+    null;
 
-    const handleProductClick =
-      () => {
-        if (
-          !item?.slug ||
-          !itemCategorySlug
-        ) {
-          return;
-        }
+  if (!item?.slug || !itemCategorySlug) {
+    return null;
+  }
 
-        navigate(
-          `/product/${itemCategorySlug}/${item.slug}`,
-        );
-      };
+  const productUrl =
+    `/product/${itemCategorySlug}/${item.slug}`;
 
-    return (
-      <div
-        onClick={
-          handleProductClick
-        }
-        className="
-          min-w-[280px]
-          sm:min-w-[320px]
-          sm:max-w-[320px]
-          group
-          cursor-pointer
-        "
-      >
-        <div className="overflow-hidden bg-[#f5f5f5] mb-4">
-
-          <img
-            src={
-              imageUrl
-                ? getOptimizedImageUrl(
+  return (
+    <Link
+      to={productUrl}
+      className="
+        block
+        min-w-[280px]
+        sm:min-w-[320px]
+        sm:max-w-[320px]
+        group
+        cursor-pointer
+        no-underline
+      "
+    >
+      <div className="overflow-hidden bg-[#f5f5f5] mb-4">
+        <img
+          src={
+            imageUrl
+              ? getOptimizedImageUrl(
                   imageUrl,
                   480,
                   78,
                 )
-                : "https://placehold.co/600x600"
-            }
-            srcSet={
-              imageUrl
-                ? `
-                  ${getOptimizedImageUrl(
+              : "https://placehold.co/600x600"
+          }
+          srcSet={
+            imageUrl
+              ? `
+                ${getOptimizedImageUrl(
                   imageUrl,
                   320,
                   72,
                 )} 320w,
 
-                  ${getOptimizedImageUrl(
+                ${getOptimizedImageUrl(
                   imageUrl,
                   480,
                   78,
                 )} 480w,
 
-                  ${getOptimizedImageUrl(
+                ${getOptimizedImageUrl(
                   imageUrl,
                   640,
                   80,
                 )} 640w
-                `
-                : undefined
-            }
-            sizes="320px"
-            alt={
-              item.name ||
-              ""
-            }
-            loading="lazy"
-            decoding="async"
-            width="320"
-            height="320"
-            className="
-              w-full
-              h-[320px]
-              object-cover
-              group-hover:scale-[1.03]
-              transition-all
-              duration-700
-            "
-          />
-        </div>
-
-        <p
-          className="text-[12px] uppercase tracking-[0.5px] font-semibold text-[#161412] mb-1"
-          style={{
-            fontFamily:
-              "Montserrat, sans-serif",
-          }}
-        >
-          {item.stone_group ||
-            item
-              .stone_categories
-              ?.name ||
-            "ULTRA STONES"}
-        </p>
-
-        <p
-          className="text-[15px] text-[#4b4b4b]"
-          style={{
-            fontFamily:
-              "Montserrat, sans-serif",
-          }}
-        >
-          {item.name}
-        </p>
+              `
+              : undefined
+          }
+          sizes="320px"
+          alt={item.name || ""}
+          loading="lazy"
+          decoding="async"
+          width="320"
+          height="320"
+          className="
+            w-full
+            h-[320px]
+            object-cover
+            group-hover:scale-[1.03]
+            transition-all
+            duration-700
+          "
+        />
       </div>
-    );
-  };
+
+      <p
+        className="text-[12px] uppercase tracking-[0.5px] font-semibold text-[#161412] mb-1"
+        style={{
+          fontFamily: "Montserrat, sans-serif",
+        }}
+      >
+        {item.stone_group ||
+          item.stone_categories?.name ||
+          "ULTRA STONES"}
+      </p>
+
+      <p
+        className="text-[15px] text-[#4b4b4b]"
+        style={{
+          fontFamily: "Montserrat, sans-serif",
+        }}
+      >
+        {item.name}
+      </p>
+    </Link>
+  );
+};
 
   /* =========================================================
     SKELETON
