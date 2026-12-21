@@ -184,7 +184,7 @@ function AppRoutes() {
           />
 
           <Route
-            path="/career"
+            path="/careers"
             element={<Career />}
           />
 

@@ -70,7 +70,7 @@ const RESOURCES = [
   },
   { label: "CEU", path: "/ceu" },
   { label: "Our Blogs", path: "/blogs" },
-  { label: "Career", path: "/career" },
+  { label: "Career", path: "/careers" },
   {
     label: "Product Registration",
     path: "/product_registration",

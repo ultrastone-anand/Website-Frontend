@@ -712,7 +712,7 @@ const handleSubmit = async (event) => {
             </p>
 
             <Link
-              to="/career"
+              to="/careers"
               className="
                 inline-block
                 mt-8
@@ -750,7 +750,7 @@ const handleSubmit = async (event) => {
               {' / '}
 
               <Link
-                to="/career"
+                to="/careers"
                 className="hover:text-[#161412]"
               >
                 Careers

@@ -143,7 +143,7 @@ const WEBSITE_PAGES = [
   {
     id: "career",
     label: "Career",
-    path: "/career",
+    path: "/careers",
     type: "Page",
     keywords: [
       "career",

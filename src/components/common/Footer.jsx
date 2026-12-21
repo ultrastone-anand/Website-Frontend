@@ -46,7 +46,7 @@ const COMPANY_LINKS = [
   },
   {
     label: "Careers",
-    path: "/career",
+    path: "/careers",
   },
   { label: "Contact Us", path: "/contact" },
   {
