@@ -74,6 +74,11 @@ function cleanCanonical(value) {
   parsed.search = "";
   parsed.hash = "";
 
+  // Remove trailing slashes while preserving the homepage.
+  if (parsed.pathname !== "/") {
+    parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  }
+
   return parsed.href;
 }
 
